@@ -36,6 +36,9 @@
   .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
   .btn.primary:hover { background: #0c5740; }
   .btn.danger { color: var(--warn); border-color: #e2b4b0; }
+  .btn.line { background: #06C755; border-color: #06C755; color: #fff; }
+  .btn.line:hover { background: #05b04b; }
+  .linepic { width: 28px; height: 28px; border-radius: 50%; vertical-align: middle; margin-right: 6px; object-fit: cover; background: #e6e9ec; }
   .btn.small { padding: 4px 10px; font-size: 14px; }
   table { border-collapse: collapse; width: 100%; }
   th, td { border: 1px solid var(--line); padding: 6px 10px; text-align: left; }
@@ -375,11 +378,21 @@ function renderAuth() {
       '<label class="f">เบอร์โทร<input type="tel" id="suPhone" maxlength="15" inputmode="tel" autocomplete="off" enterkeyhint="done"></label>' +
       '<button class="btn primary" data-action="auth-signup">ตกลง</button>' +
       '<button class="btn" data-action="auth-show-login">ยกเลิก</button></div>'
+    : lineBusy
+    ? '<div class="card authcard"><h2>เข้าสู่ระบบด้วย LINE</h2><p class="hint" style="text-align:center">กำลังตรวจสอบกับ LINE…</p></div>'
+    : (line.status === 'pending' || line.status === 'blocked')
+    ? '<div class="card authcard"><h2>' + (line.status === 'pending' ? 'รอผู้ดูแลอนุมัติ' : 'บัญชีนี้ไม่มีสิทธิ์เข้าใช้') + '</h2>' +
+      '<p style="text-align:center;margin-bottom:10px">' + (line.pic ? '<img class="linepic" src="' + esc(line.pic) + '" alt="">' : '') + '<b>' + esc(line.name || 'บัญชี LINE') + '</b></p>' +
+      '<p class="hint" style="text-align:center;margin-bottom:14px">' + (line.status === 'pending'
+        ? 'แจ้งผู้ดูแลร้านให้กด "อนุมัติ" ที่แท็บตั้งค่า แล้วหน้านี้จะเข้าโปรแกรมให้เองโดยไม่ต้องทำอะไร'
+        : 'ผู้ดูแลร้านยกเลิกสิทธิ์ของบัญชี LINE นี้แล้ว') + '</p>' +
+      '<button class="btn" data-action="line-cancel">ใช้บัญชีอื่น / ยกเลิก</button></div>'
     : '<div class="card authcard"><h2>เข้าสู่ระบบ</h2>' +
+      (lineChannel ? '<button class="btn line" data-action="line-login">เข้าสู่ระบบด้วย LINE</button><div class="or">หรือใช้รหัสผู้ใช้งาน</div>' : '') +
       '<label class="f">รหัสผู้ใช้งาน<input type="text" id="liCode" placeholder="เช่น KJ001" autocomplete="off" autocapitalize="characters" enterkeyhint="go"></label>' +
-      '<button class="btn primary" data-action="auth-login">เข้าสู่ระบบ</button>' +
-      '<div class="or">ยังไม่มีรหัส?</div>' +
-      '<button class="btn" data-action="auth-show-signup">สมัคร</button>' +
+      '<button class="btn' + (lineChannel ? '' : ' primary') + '" data-action="auth-login">เข้าสู่ระบบ</button>' +
+      // เปิด LINE Login แล้ว: ผู้ใช้ใหม่มาจากการอนุมัติบัญชี LINE ; สมัครเองได้เฉพาะเครื่องที่มีรหัสร้าน
+      ((!lineChannel || (cloud.code && !isSess(cloud.code))) ? '<div class="or">ยังไม่มีรหัส?</div><button class="btn" data-action="auth-show-signup">สมัคร</button>' : '') +
       (cloud.code ? '<p class="hint" style="text-align:center">☁️ เครื่องนี้เชื่อมฐานข้อมูลร้านแล้ว</p>'
         : '<div class="or">เครื่องใหม่ของร้านที่มีข้อมูลอยู่แล้ว?</div><button class="btn" data-action="auth-show-cloud">เชื่อมฐานข้อมูลร้าน</button>') + '</div>';
 }
@@ -412,7 +425,9 @@ function signup() {
 }
 function logout() {
   if (draft && draftHasWork() && !confirm('ฟอร์มออกบิลมีข้อมูลที่ยังไม่ได้เซฟ ต้องการออกจากระบบหรือไม่?')) return;
-  localStorage.removeItem(SESSION_KEY); draft = null; closeSheet(); applyAuth();
+  localStorage.removeItem(SESSION_KEY); draft = null; closeSheet();
+  line = {}; saveLine();   // คนถัดไปที่ใช้เครื่องนี้ต้องเข้าด้วย LINE ของตัวเอง
+  applyAuth();
 }
 
 /* ===================== 1) ออกบิล ===================== */
@@ -890,7 +905,7 @@ RENDER.settings = function () {
     '<button class="btn" data-action="restore">กู้คืนจากไฟล์สำรอง</button>' +
     '<input type="file" id="restoreFile" accept=".json,application/json" hidden>' +
     '<button class="btn danger" data-action="wipe">ล้างข้อมูลทั้งหมด</button></div></div>' +
-    cloudCardHtml() +
+    cloudCardHtml() + lineCardHtml() +
     '<div class="card"><h3>ผู้ใช้งานและผู้ดูแล</h3><div class="scroll"><table><tr><th>รหัส</th><th>ชื่อเล่น</th><th>เบอร์โทร</th><th>สิทธิ์</th><th>วันที่สมัคร</th><th></th></tr>' +
     (state.users.map(u => '<tr><td>' + esc(u.code) + '</td><td>' + esc(u.nick) + '</td><td>' + esc(u.phone || '–') + '</td><td>' + (isAdmin(u) ? '<b>ผู้ดูแล</b>' : 'พนักงาน') + '</td><td>' + fmtDT(u.ts) + '</td>' +
       '<td class="c"><button class="btn small' + (isAdmin(u) ? ' danger' : '') + '" data-action="admin-toggle" data-code="' + esc(u.code) + '">' + (isAdmin(u) ? 'ยกเลิกผู้ดูแล' : 'ตั้งเป็นผู้ดูแล') + '</button></td></tr>').join('') || '<tr><td colspan="6" class="c hint">ยังไม่มีผู้ใช้</td></tr>') +
@@ -905,7 +920,7 @@ RENDER.settings = function () {
     '<div class="row" style="margin-top:10px"><button class="btn" data-action="prize-add">+ เพิ่มรางวัล</button></div>' +
     '<p class="hint">การแก้ไขมีผลกับบิลใหม่เท่านั้น บิลเก่าเก็บราคา ณ วันที่ออกบิลไว้แล้ว</p></div></div>' +
     '<div class="row" style="justify-content:flex-end"><button class="btn primary" data-action="settings-save">บันทึกการตั้งค่า</button></div>';
-  if (cloud.code) cloudLoadInfo();
+  if (cloud.code) { cloudLoadInfo(); lineLoadUsers(); }
 };
 function saveSettings() {
   const prizes = $$('#prizeTable tr').slice(1).map(tr => ({ name: $('.pName', tr).value.trim(), amount: num($('.pAmount', tr).value) }))
@@ -1032,7 +1047,10 @@ function cloudSync() {
   if (cloudRun) return cloudRun;
   const run = async () => {
     try { await syncLoop(); cloud.err = ''; cloud.at = Date.now(); }
-    catch (e) { cloud.err = e.message === 'bad_code' ? 'รหัสร้านไม่ถูกต้อง' : e.message; }
+    catch (e) {
+      cloud.err = e.message === 'bad_code' ? 'รหัสร้านไม่ถูกต้อง' : e.message;
+      if (e.message === 'bad_code' && isSess(cloud.code)) { lineRevoked(); return; }
+    }
     saveCloud(); renderSyncStat();
   };
   let p;
@@ -1284,6 +1302,148 @@ setInterval(() => { if (!document.hidden || pendingCount()) cloudSync(); }, 5000
 window.addEventListener('online', () => cloudSync());
 document.addEventListener('visibilitychange', () => { if (!document.hidden) cloudSync(); });
 
+/* ===================== 7) เข้าสู่ระบบด้วย LINE ===================== */
+// พนักงานกด "เข้าสู่ระบบด้วย LINE" -> LINE ยืนยันตัวตน -> ผู้ดูแลอนุมัติครั้งแรกครั้งเดียว -> เครื่องได้โทเคนของบัญชีนั้น (ใช้แทนรหัสร้าน)
+// เครื่องที่มีรหัสร้านอยู่แล้วถือว่าไว้ใจได้: ผูก LINE กับผู้ใช้ที่เข้าระบบอยู่ได้ทันทีโดยไม่ต้องรออนุมัติ
+const LINE_KEY = 'lotteryCashier.line', LINECFG_KEY = 'lotteryCashier.lineCfg', LINESTATE_KEY = 'lotteryCashier.lineState';
+const LINE_REDIRECT = location.origin + location.pathname;
+const isSess = c => typeof c === 'string' && c.startsWith('S:');   // เครื่องนี้ใช้โทเคนของบัญชี LINE (ไม่ใช่รหัสร้าน)
+let line = {}, lineBusy = false, lineChannel = localStorage.getItem(LINECFG_KEY) || '';
+try { line = JSON.parse(localStorage.getItem(LINE_KEY) || '{}') || {}; } catch (e) { line = {}; }
+function saveLine() { try { localStorage.setItem(LINE_KEY, JSON.stringify(line)); } catch (e) {} }
+async function lineLoadConfig() {
+  try {
+    const st = await cloudRpc('status'), id = st.line_login || '';
+    if (id === lineChannel) return;
+    lineChannel = id; localStorage.setItem(LINECFG_KEY, id);
+    if (!currentUser && authView === 'login' && !($('#liCode') && $('#liCode').value)) renderAuth();
+  } catch (e) {}
+}
+function lineStart(linkUid) {
+  if (!lineChannel) { toast('ยังไม่ได้ตั้งค่า LINE Login', 4000); return; }
+  const st = newId();
+  localStorage.setItem(LINESTATE_KEY, JSON.stringify({ st, uid: linkUid || '', ts: Date.now() }));
+  location.href = 'https://access.line.me/oauth2/v2.1/authorize?response_type=code&client_id=' + encodeURIComponent(lineChannel) +
+    '&redirect_uri=' + encodeURIComponent(LINE_REDIRECT) + '&state=' + encodeURIComponent(st) + '&scope=profile%20openid';
+}
+// LINE ส่งกลับมาที่หน้านี้พร้อม ?code=...&state=...
+async function lineCallback() {
+  const qs = new URLSearchParams(location.search), code = qs.get('code'), st = qs.get('state'), err = qs.get('error');
+  if (!st || (!code && !err)) return;
+  let saved = {};
+  try { saved = JSON.parse(localStorage.getItem(LINESTATE_KEY) || '{}') || {}; } catch (e) {}
+  localStorage.removeItem(LINESTATE_KEY);
+  history.replaceState(null, '', LINE_REDIRECT);
+  if (err) { toast('ยกเลิกการเข้าสู่ระบบด้วย LINE', 4000); return; }
+  if (!saved.st || saved.st !== st) { toast('เข้าสู่ระบบด้วย LINE ไม่สำเร็จ กรุณากดใหม่อีกครั้ง', 5000); return; }
+  lineBusy = true; if (!currentUser) renderAuth();
+  try {
+    const r = await cloudRpc('line_login', { p_oauth: code, p_redirect: LINE_REDIRECT, p_device: cloud.device,
+      p_shop_code: (cloud.code && !isSess(cloud.code)) ? cloud.code : null, p_uid: saved.uid || null });
+    lineBusy = false;
+    if (saved.uid) {   // ผูก LINE กับผู้ใช้ที่เข้าระบบอยู่ (เครื่องนี้ใช้รหัสร้านต่อไปตามเดิม)
+      if (r.status === 'approved' && r.uid === saved.uid) toast('ผูก LINE "' + (r.name || '') + '" กับผู้ใช้นี้แล้ว — เครื่องอื่นกด "เข้าสู่ระบบด้วย LINE" ได้เลย', 7000);
+      else toast('ผูก LINE ไม่สำเร็จ: เครื่องนี้ต้องเชื่อมด้วยรหัสร้านก่อน', 6000);
+      if (currentUser) showTab(currentTab); else renderAuth();
+      return;
+    }
+    line = { token: r.token, name: r.name || '', pic: r.picture || '', status: r.status, uid: r.uid || '' }; saveLine();
+    if (r.status === 'approved') await lineEnter(); else applyAuth();
+  } catch (e) { lineBusy = false; toast('เข้าสู่ระบบด้วย LINE ไม่สำเร็จ: ' + e.message, 7000); if (!currentUser) renderAuth(); }
+}
+// บัญชี LINE อนุมัติแล้ว: ให้เครื่องนี้ใช้โทเคนของบัญชี ดึงข้อมูลร้าน แล้วเข้าเป็นผู้ใช้ที่ผูกไว้
+async function lineEnter() {
+  if (!cloud.code || isSess(cloud.code)) {
+    const fresh = !cloud.code;
+    cloud.code = 'S:' + line.token; cloud.err = ''; if (!cloud.name) cloud.name = line.name;
+    if (fresh) { Object.assign(cloud, { at: 0, epoch: 0, since: 0, nextNo: '', offSeq: 0, dirty: {} }); markAllDirty(); persist(); }
+    saveCloud();
+  }
+  await cloudSync(); await cloudSync();
+  const u = state.users.find(x => x.uid === line.uid);
+  if (u) localStorage.setItem(SESSION_KEY, u.code);
+  else toast('ยังดึงข้อมูลผู้ใช้จากฐานข้อมูลไม่ได้' + (cloud.err ? ': ' + cloud.err : '') + ' — ลองกดเข้าสู่ระบบด้วย LINE อีกครั้ง', 7000);
+  applyAuth(); renderSyncStat();
+}
+// ผู้ดูแลยกเลิกสิทธิ์บัญชี LINE ที่เครื่องนี้ใช้อยู่: ออกจากระบบและลบสำเนาข้อมูลร้านในเครื่อง
+function lineRevoked() {
+  Object.assign(cloud, { code: '', err: '', epoch: 0, since: 0, nextNo: '', offSeq: 0, dirty: {} }); saveCloud();
+  localStorage.removeItem(SESSION_KEY); localStorage.removeItem(STORE_KEY);
+  state = loadState(); markSeen(); draft = null;
+  if (line.token) { line.status = 'blocked'; saveLine(); }
+  closeSheet(); refreshTop(); currentTab = 'bill'; applyAuth(); renderSyncStat();
+  toast('บัญชี LINE นี้ถูกยกเลิกสิทธิ์เข้าใช้โปรแกรม', 7000);
+}
+// เครื่องที่รออนุมัติ: ถามสถานะเป็นระยะ พออนุมัติแล้วเข้าโปรแกรมเอง
+setInterval(async () => {
+  if (currentUser || lineBusy || !line.token || line.status !== 'pending' || document.hidden) return;
+  try {
+    const r = await cloudRpc('line_me', { p_token: line.token });
+    if (r.status === 'approved') { line.status = 'approved'; line.uid = r.uid || ''; saveLine(); await lineEnter(); }
+    else if (r.status !== 'pending') { line.status = 'blocked'; saveLine(); if (!currentUser) renderAuth(); }
+  } catch (e) {}
+}, 5000);
+
+// ----- ส่วนของผู้ดูแลในแท็บตั้งค่า: อนุมัติบัญชี LINE และตั้งค่าแชนแนล -----
+function lineCardHtml() {
+  if (!cloud.code) return '';
+  return '<div class="card"><h3>เข้าสู่ระบบด้วย LINE</h3><p class="hint" id="lineLoginStat">กำลังโหลด…</p><div id="lineUsers"></div>' +
+    '<div class="row" style="margin-top:10px"><button class="btn small" data-action="line-refresh">รีเฟรชรายชื่อ</button>' +
+    ((lineChannel && !isSess(cloud.code) && currentUser) ? '<button class="btn small line" data-action="line-link">ผูก LINE ของฉัน (' + esc(currentUser.nick) + ' ' + esc(currentUser.code) + ')</button>' : '') + '</div>' +
+    '<details id="lineLoginSetup" style="margin-top:10px"><summary class="hint" style="cursor:pointer">ตั้งค่าแชนแนล LINE Login</summary>' +
+    '<ol class="hint" style="padding-left:18px;margin:6px 0">' +
+    '<li>เข้า developers.line.biz/console เลือก Provider เดิมของบอท กด Create a new channel เลือก <b>LINE Login</b> (App types: Web app)</li>' +
+    '<li>ในแชนแนลใหม่ แท็บ LINE Login เปิด Web app แล้วใส่ Callback URL: <b style="word-break:break-all">' + esc(LINE_REDIRECT) + '</b></li>' +
+    '<li>แท็บ Basic settings คัดลอก Channel ID และ Channel secret มาวางด้านล่าง แล้วกด "บันทึก LINE Login"</li>' +
+    '<li>กดป้าย Developing ที่หัวแชนแนลให้เป็น <b>Published</b> (ถ้าไม่กด จะเข้าได้เฉพาะบัญชีเจ้าของแชนแนล)</li></ol>' +
+    '<div class="row"><label class="f" style="flex:1;min-width:150px">Channel ID<input type="text" id="llId" inputmode="numeric" autocomplete="off"></label>' +
+    '<label class="f" style="flex:1;min-width:180px">Channel secret<input type="password" id="llSec" autocomplete="new-password" placeholder="เว้นว่าง = คงค่าเดิม"></label>' +
+    '<button class="btn primary" data-action="line-config-save" style="align-self:flex-end">บันทึก LINE Login</button></div></details></div>';
+}
+async function lineLoadUsers() {
+  const stat = $('#lineLoginStat'), box = $('#lineUsers');
+  if (!stat || !cloud.code) return;
+  try {
+    const r = await cloudRpc('line_users', { p_code: cloud.code });
+    if (!$('#lineLoginStat')) return;
+    const ready = !!(r.channel_id && r.secret_set);
+    if (ready !== !!lineChannel) lineLoadConfig();
+    if (!ready) $('#lineLoginSetup').open = true;
+    if (r.channel_id && document.activeElement !== $('#llId')) $('#llId').value = r.channel_id;
+    const pend = r.users.filter(u => u.status === 'pending').length;
+    stat.textContent = !ready ? 'ยังไม่ได้ตั้งค่า — ทำตามขั้นตอนด้านล่างครั้งเดียว แล้วหน้าเข้าสู่ระบบจะมีปุ่ม "เข้าสู่ระบบด้วย LINE"'
+      : '✅ เปิดใช้แล้ว · พนักงานกด "เข้าสู่ระบบด้วย LINE" ที่หน้าแรก แล้วรอผู้ดูแลกดอนุมัติที่นี่ครั้งเดียว' + (pend ? ' · ⏳ รออนุมัติ ' + pend + ' คน' : '');
+    const linked = new Set(r.users.filter(u => u.status === 'approved' && u.uid).map(u => u.uid));
+    const who = uid => { const u = state.users.find(x => x.uid === uid); return u ? esc(u.nick) + ' (' + esc(u.code) + ')' : '–'; };
+    const opts = '<option value="">สร้างผู้ใช้ใหม่จากชื่อ LINE</option>' + state.users.filter(u => !linked.has(u.uid)).map(u => '<option value="' + esc(u.uid) + '">ผูกกับ ' + esc(u.nick) + ' (' + esc(u.code) + ')</option>').join('');
+    const label = { pending: '⏳ รออนุมัติ', approved: '✅ ใช้งานได้', blocked: '🚫 ยกเลิกสิทธิ์' };
+    box.innerHTML = !r.users.length ? '' : '<div class="scroll"><table><tr><th>บัญชี LINE</th><th>สถานะ</th><th>ผู้ใช้ในโปรแกรม</th><th></th></tr>' +
+      r.users.map(u => '<tr data-line="' + esc(u.line_id) + '"><td>' + (u.picture ? '<img class="linepic" src="' + esc(u.picture) + '" alt="">' : '') + esc(u.name || '(ไม่มีชื่อ)') + '</td><td>' + label[u.status] + '</td>' +
+        '<td>' + (u.status === 'approved' ? who(u.uid) : '<select class="lnUid">' + opts + '</select>') + '</td>' +
+        '<td class="c keep">' + (u.status === 'approved' ? '' : '<button class="btn small primary" data-action="line-approve">อนุมัติ</button> ') +
+        (u.status === 'blocked' ? '' : '<button class="btn small danger" data-action="line-block">' + (u.status === 'pending' ? 'ปฏิเสธ' : 'ยกเลิกสิทธิ์') + '</button>') + '</td></tr>').join('') + '</table></div>';
+  } catch (e) { stat.textContent = '⚠️ โหลดรายชื่อบัญชี LINE ไม่ได้: ' + e.message; }
+}
+async function lineSet(t, action) {
+  const tr = t.closest('tr'), sel = $('.lnUid', tr), name = tr.cells[0].textContent.trim();
+  if (action === 'block' && !confirm('ยกเลิกสิทธิ์เข้าใช้โปรแกรมของบัญชี LINE "' + name + '"?\nเครื่องที่บัญชีนี้ใช้อยู่จะถูกออกจากระบบ')) return;
+  try {
+    await cloudRpc('line_set', { p_code: cloud.code, p_line_id: tr.dataset.line, p_action: action, p_uid: (sel && sel.value) || null });
+    toast(action === 'approve' ? 'อนุมัติ "' + name + '" แล้ว' : 'ยกเลิกสิทธิ์ "' + name + '" แล้ว', 3500);
+    await cloudSync(); lineLoadUsers();   // ผู้ใช้ใหม่ที่ระบบสร้างให้จะมาพร้อมการซิงก์
+  } catch (e) { toast('ทำรายการไม่สำเร็จ: ' + e.message, 5000); }
+}
+async function lineConfigSave() {
+  const id = $('#llId').value.trim(), sec = $('#llSec').value.trim();
+  if (!/^\d{6,20}$/.test(id)) { toast('Channel ID ต้องเป็นตัวเลข (ดูที่แท็บ Basic settings)', 4000); $('#llId').focus(); return; }
+  if (sec && !/^[0-9a-f]{32}$/.test(sec)) { toast('Channel secret ไม่ถูกต้อง (ต้องเป็นตัวอักษร 32 ตัวจากแท็บ Basic settings)', 5000); $('#llSec').focus(); return; }
+  try {
+    const r = await cloudRpc('line_config', { p_code: cloud.code, p_channel_id: id, p_secret: sec });
+    $('#llSec').value = ''; toast(r.secret_set ? 'บันทึก LINE Login แล้ว' : 'บันทึก Channel ID แล้ว — ยังต้องใส่ Channel secret', 4000);
+    await lineLoadConfig(); lineLoadUsers();
+  } catch (e) { toast('บันทึกไม่สำเร็จ: ' + e.message, 5000); }
+}
+
 /* ===================== เหตุการณ์ ===================== */
 const ACTIONS = {
   'admin-add': adminAdd,
@@ -1337,7 +1497,14 @@ const ACTIONS = {
   'auth-signup': signup,
   'auth-show-signup': () => { authView = 'signup'; renderAuth(); $('#suNick').focus(); },
   'auth-show-login': () => { authView = 'login'; renderAuth(); },
-  'logout': logout
+  'logout': logout,
+  'line-login': () => lineStart(''),
+  'line-link': () => { if (currentUser) lineStart(currentUser.uid); },
+  'line-cancel': () => { line = {}; saveLine(); authView = 'login'; renderAuth(); },
+  'line-refresh': lineLoadUsers,
+  'line-approve': t => lineSet(t, 'approve'),
+  'line-block': t => lineSet(t, 'block'),
+  'line-config-save': lineConfigSave
 };
 document.addEventListener('click', e => {
   const tab = e.target.closest('#tabs button');
@@ -1402,6 +1569,7 @@ document.addEventListener('keydown', e => {
 });
 
 refreshTop(); tick(); setInterval(tick, 1000); applyAuth(); renderSyncStat();
+lineLoadConfig(); lineCallback();
 </script>
 <!-- ส่งสำเนาข้อมูลให้ตัวรายงาน LINE บนเครื่องนี้ (โฟลเดอร์ line-report) ถ้าตัวรายงานไม่ได้เปิด บรรทัดนี้ไม่มีผลอะไร โปรแกรมใช้ได้ตามปกติ -->
 <script src="http://127.0.0.1:8787/sync.js" async></script>
