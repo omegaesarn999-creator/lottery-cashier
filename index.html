@@ -181,6 +181,7 @@
     <div id="clock" title="วันที่และเวลาปัจจุบัน (แก้ไขไม่ได้)"></div>
     <div class="cashline">เงินสดในลิ้นชัก <b id="topCash"></b></div>
     <div id="userBox"></div>
+    <div id="syncStat" style="font-size:12px;opacity:.9"></div>
   </div>
 </header>
 
@@ -233,18 +234,28 @@ function loadState() {
     const raw = localStorage.getItem(STORE_KEY);
     if (!raw) return defaultState();
     const s = JSON.parse(raw), d = defaultState();
-    return {
+    return withIds({
       settings: Object.assign(d.settings, s.settings || {}),
       shops: s.shops || {}, bills: s.bills || [], cash: s.cash || [], seq: s.seq || 0,
       users: s.users || [], userSeq: s.userSeq || 0
-    };
+    });
   } catch (e) {
     alert('อ่านข้อมูลที่บันทึกไว้ไม่ได้: ' + e.message);
     return defaultState();
   }
 }
+function newId() {
+  return (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
+}
+// ทุกบิลและผู้ใช้มีรหัสประจำตัวถาวร (ใช้จับคู่กับฐานข้อมูลกลาง) — ข้อมูลเก่าที่ยังไม่มี สร้างจากเลขที่+เวลา จึงได้รหัสเดิมเสมอ
+function withIds(s) {
+  s.bills.forEach(b => { if (!b.id) b.id = 'L' + b.no + '-' + b.ts; });
+  s.cash.forEach(c => { if (!c.id) c.id = 'L' + c.type + '-' + c.ts; });
+  s.users.forEach(u => { if (!u.uid) u.uid = u.code + '-' + u.ts; });
+  return s;
+}
 function saveState() {
-  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); return true; }
+  try { trackChanges(); localStorage.setItem(STORE_KEY, JSON.stringify(state)); return true; }
   catch (e) { alert('บันทึกข้อมูลไม่สำเร็จ: ' + e.message); return false; }
 }
 let state = loadState();
@@ -262,9 +273,9 @@ const TH_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.�
 function fmtDate(ts) { const d = new Date(ts); return d.getDate() + ' ' + TH_MONTHS[d.getMonth()] + ' ' + (d.getFullYear() + 543); }
 function fmtTime(ts) { const d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
 function fmtDT(ts) { return fmtDate(ts) + ' ' + fmtTime(ts) + ' น.'; }
-function toast(msg) {
+function toast(msg, ms) {
   const t = $('#toast'); t.textContent = msg; t.classList.add('show');
-  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), 2200);
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms || 2200);
 }
 
 /* งวด: วันที่ 1–15 = ครึ่งแรก, 16–สิ้นเดือน = ครึ่งหลัง */
@@ -347,10 +358,17 @@ function tick() { $('#clock').textContent = fmtDT(Date.now()); }   // เวล�
 /* ===================== ผู้ใช้งาน: สมัคร / เข้าสู่ระบบ ===================== */
 const SESSION_KEY = 'lotteryCashier.session';
 let currentUser = null, authView = 'login';
-const nextUserCode = () => 'KJ' + pad((state.userSeq || 0) + 1, 3);
+const nextUserCode = () => 'KJ' + pad(state.users.reduce((a, u) => { const m = /^KJ(\d+)$/.exec(u.code); return m ? Math.max(a, +m[1]) : a; }, 0) + 1, 3);
 const userLabel = () => (currentUser ? currentUser.nick + ' ' + currentUser.code : '');
 function renderAuth() {
-  $('#auth').innerHTML = authView === 'signup'
+  $('#auth').innerHTML = authView === 'cloud'
+    ? '<div class="card authcard"><h2>เชื่อมฐานข้อมูลร้าน</h2>' +
+      '<p class="hint" style="margin-bottom:14px">สำหรับเครื่องใหม่: ใส่รหัสร้านเดียวกับเครื่องอื่น แล้วบิล ผู้ใช้ และการตั้งค่าของร้านจะมาอยู่ในเครื่องนี้ จากนั้นเข้าสู่ระบบด้วยรหัสผู้ใช้เดิมได้เลย</p>' +
+      '<label class="f">รหัสร้าน<input type="password" id="cloudCode" autocomplete="off"></label>' +
+      '<label class="f">ชื่อเครื่องนี้<input type="text" id="cloudName" maxlength="40" placeholder="เช่น เคาน์เตอร์ 2"></label>' +
+      '<button class="btn primary" data-action="cloud-connect">เชื่อมฐานข้อมูลร้าน</button>' +
+      '<button class="btn" data-action="auth-show-login">ยกเลิก</button></div>'
+    : authView === 'signup'
     ? '<div class="card authcard"><h2>สมัครผู้ใช้งาน</h2>' +
       '<label class="f">รหัส (ระบบออกให้อัตโนมัติ)<input type="text" id="suCode" value="' + nextUserCode() + '" readonly></label>' +
       '<label class="f">ชื่อเล่น<input type="text" id="suNick" maxlength="30" autocomplete="off" enterkeyhint="next"></label>' +
@@ -361,13 +379,18 @@ function renderAuth() {
       '<label class="f">รหัสผู้ใช้งาน<input type="text" id="liCode" placeholder="เช่น KJ001" autocomplete="off" autocapitalize="characters" enterkeyhint="go"></label>' +
       '<button class="btn primary" data-action="auth-login">เข้าสู่ระบบ</button>' +
       '<div class="or">ยังไม่มีรหัส?</div>' +
-      '<button class="btn" data-action="auth-show-signup">สมัคร</button></div>';
+      '<button class="btn" data-action="auth-show-signup">สมัคร</button>' +
+      (cloud.code ? '<p class="hint" style="text-align:center">☁️ เครื่องนี้เชื่อมฐานข้อมูลร้านแล้ว</p>'
+        : '<div class="or">เครื่องใหม่ของร้านที่มีข้อมูลอยู่แล้ว?</div><button class="btn" data-action="auth-show-cloud">เชื่อมฐานข้อมูลร้าน</button>') + '</div>';
+}
+function renderUserBox() {
+  $('#userBox').innerHTML = currentUser ? 'ผู้ใช้: <b>' + esc(currentUser.nick) + '</b> (' + esc(currentUser.code) + (isAdmin(currentUser) ? ' · ผู้ดูแล' : '') + ')<button class="btn small" data-action="logout">ออก</button>' : '';
 }
 function applyAuth() {
   const code = localStorage.getItem(SESSION_KEY);
   currentUser = state.users.find(u => u.code === code) || null;
   document.body.classList.toggle('logged-out', !currentUser);
-  $('#userBox').innerHTML = currentUser ? 'ผู้ใช้: <b>' + esc(currentUser.nick) + '</b> (' + esc(currentUser.code) + (isAdmin(currentUser) ? ' · ผู้ดูแล' : '') + ')<button class="btn small" data-action="logout">ออก</button>' : '';
+  renderUserBox();
   if (currentUser) showTab(currentTab); else { authView = 'login'; renderAuth(); }
 }
 function login() {
@@ -382,7 +405,7 @@ function signup() {
   if (phone && !/^[0-9+\- ]{9,15}$/.test(phone)) { toast('เบอร์โทรไม่ถูกต้อง'); $('#suPhone').focus(); return; }
   const code = nextUserCode();
   state.userSeq = (state.userSeq || 0) + 1;
-  state.users.push({ code, nick, phone, ts: Date.now() });
+  state.users.push({ uid: newId(), code, nick, phone, ts: Date.now() });
   if (!saveState()) return;
   localStorage.setItem(SESSION_KEY, code); applyAuth();
   toast('สมัครแล้ว รหัสของคุณคือ ' + code);
@@ -399,14 +422,14 @@ let draft = null;
 function defaultRate(i) { const r = state.settings.rates; return r[i] != null ? r[i] : r[r.length - 1]; }
 function newDraft() {
   draft = {
-    no: null, locked: false, shop: '',
+    no: null, id: null, locked: false, shop: '',
     prizes: state.settings.prizes.map(p => ({ name: p.name, amount: p.amount })),
     rates: [defaultRate(0), defaultRate(1)], qtys: [[], []]
   };
 }
 function loadBillToDraft(b, locked) {
   draft = {
-    no: b.no, locked, shop: b.shop,
+    no: b.no, id: b.id, locked, shop: b.shop,
     prizes: b.sections[0].rows.map(r => ({ name: r.name, amount: r.amount })),   // ใช้ราคารางวัล ณ วันที่ออกบิล
     rates: b.sections.map(s => s.rate), qtys: b.sections.map(s => s.rows.map(r => r.qty))
   };
@@ -485,14 +508,14 @@ function saveBill(andPrint) {
   if (bill) {
     Object.assign(bill, { shop, sections: r.sections, fee: r.fee, total: r.total, net: r.net, editedTs: Date.now(), editedBy: userLabel() });
   } else {
-    state.seq += 1;
     bill = {
-      no: 'B' + pad(state.seq, 6), ts: Date.now(), shop, cashier: userLabel(), user: currentUser ? currentUser.code : '',
+      id: newId(), no: nextBillNo(), ts: Date.now(), shop, cashier: userLabel(), user: currentUser ? currentUser.code : '',
       sections: r.sections, fee: r.fee, total: r.total, net: r.net, void: false
     };
     state.bills.push(bill);
   }
-  state.shops[shop] = { rates: draft.rates.slice() };
+  const known = state.shops[shop];
+  if (!known || JSON.stringify(known.rates) !== JSON.stringify(draft.rates)) state.shops[shop] = { rates: draft.rates.slice() };
   if (!saveState()) return;
   loadBillToDraft(bill, true); RENDER.bill(); refreshTop();
   toast((bill.editedTs ? 'บันทึกการแก้ไขบิล ' : 'เซฟบิล ') + bill.no + ' แล้ว');
@@ -518,7 +541,7 @@ function billSheetHtml(b) {
   return (b.void ? '<div class="voidmark">ยกเลิก</div>' : '') +
     '<div class="' + (b.sections.length > 2 ? 'compact' : '') + '">' +
     '<h1>' + esc(state.settings.bizName) + '</h1><div class="sub">ใบรับขึ้นเงินรางวัล</div>' +
-    '<div class="meta"><div><b>ชื่อร้าน:</b> ' + esc(b.shop) + '</div><div><b>เลขที่:</b> ' + esc(b.no) + '</div>' +
+    '<div class="meta"><div><b>ชื่อร้าน:</b> ' + esc(b.shop) + '</div><div><b>เลขที่:</b> ' + esc(b.no) + (b.oldNo ? ' <span class="small">(เดิม ' + esc(b.oldNo) + ')</span>' : '') + '</div>' +
     '<div><b>วันที่:</b> ' + fmtDT(b.ts) + '</div><div><b>' + periodLabel(periodKey(b.ts)) + '</b></div></div>' +
     b.sections.map(sec).join('') +
     '<table class="final">' +
@@ -614,7 +637,7 @@ function addCash() {
   if (amount <= 0) { toast('กรุณาใส่จำนวนแบงค์ หรือจำนวนเงินโอน'); return; }
   state.cash.push({
     id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), ts: Date.now(),
-    type: $('#cashType').value, amount, cashAmt: f.cashAmt, transfer: f.transfer, notes: f.notes, person, note: $('#cashNote').value.trim(), user: currentUser ? currentUser.code : '', void: false
+    type: $('#cashType').value, amount, cashAmt: f.cashAmt, transfer: f.transfer, notes: f.notes, person, note: $('#cashNote').value.trim(), user: currentUser ? currentUser.code : '', by: userLabel(), void: false
   });
   if (!saveState()) return;
   RENDER.cash(); refreshTop(); toast('บันทึกแล้ว');
@@ -642,7 +665,7 @@ function renderHistTable() {
   const list = state.bills.filter(b =>
     (!histFilter.period || periodKey(b.ts) === histFilter.period) &&
     b.ts >= from && b.ts < to &&
-    (!q || b.shop.toLowerCase().includes(q) || b.no.toLowerCase().includes(q))).slice().reverse();
+    (!q || String(b.shop || '').toLowerCase().includes(q) || String(b.no || '').toLowerCase().includes(q) || String(b.oldNo || '').toLowerCase().includes(q))).slice().reverse();
   const live = list.filter(b => !b.void);
   const sum = k => fmt(live.reduce((a, b) => a + b[k], 0));
   $('#histTable').innerHTML = '<table>' +
@@ -831,7 +854,7 @@ function adminAdd() {
   state.users.forEach(u => { if (u._keep) { u.admin = true; delete u._keep; } });
   const code = nextUserCode();
   state.userSeq = (state.userSeq || 0) + 1;
-  state.users.push({ code, nick, phone, ts: Date.now(), admin: true });
+  state.users.push({ uid: newId(), code, nick, phone, ts: Date.now(), admin: true });
   if (!saveState()) return;
   RENDER.settings(); toast('เพิ่มผู้ดูแลแล้ว รหัสเข้าใช้คือ ' + code);
 }
@@ -860,7 +883,9 @@ RENDER.settings = function () {
     '<div class="row" style="margin-top:12px">' +
     [0, 1, 2].map(i => '<label class="f">อัตรา % ฟอร์มที่ ' + (i + 1) + (i === 2 ? ' (ฟอร์มที่กดเพิ่ม)' : '') + '<input type="number" id="setRate' + i + '" step="0.01" min="0" inputmode="decimal" value="' + defaultRate(i) + '" style="width:130px"></label>').join('') +
     '</div></div>' +
-    '<div class="card"><h3>สำรอง / กู้คืนข้อมูล</h3><p class="hint">ข้อมูลทั้งหมดเก็บอยู่ในเบราว์เซอร์ของเครื่องนี้เท่านั้น ควรสำรองไฟล์ไว้ทุกวัน หากล้างข้อมูลเบราว์เซอร์ ข้อมูลจะหาย</p><div class="row">' +
+    '<div class="card"><h3>สำรอง / กู้คืน / ล้างข้อมูลเคลียร์บัญชี</h3><p class="hint">' + (cloud.code
+      ? 'ข้อมูลเก็บในฐานข้อมูลกลางของร้าน เปิดโปรแกรมเครื่องไหน กี่ครั้ง ก็ทำงานต่อจากเดิมได้ จนกว่าจะกด "ล้างข้อมูลทั้งหมด" เพื่อเคลียร์บัญชี (ล้างพร้อมกันทุกเครื่อง ผู้ใช้และการตั้งค่ายังอยู่)'
+      : 'ข้อมูลทั้งหมดเก็บอยู่ในเบราว์เซอร์ของเครื่องนี้เท่านั้น ควรสำรองไฟล์ไว้ทุกวัน หากล้างข้อมูลเบราว์เซอร์ ข้อมูลจะหาย — เชื่อมฐานข้อมูลกลางด้านล่างเพื่อเก็บข้อมูลถาวรและใช้ได้ทุกเครื่อง') + '</p><div class="row">' +
     '<button class="btn primary" data-action="backup">สำรองข้อมูล (ดาวน์โหลดไฟล์)</button>' +
     '<button class="btn" data-action="restore">กู้คืนจากไฟล์สำรอง</button>' +
     '<input type="file" id="restoreFile" accept=".json,application/json" hidden>' +
@@ -900,82 +925,239 @@ function restoreFrom(file) {
     try {
       const d = JSON.parse(fr.result);
       if (!d || !d.settings || !Array.isArray(d.settings.prizes) || !Array.isArray(d.bills) || !Array.isArray(d.cash)) throw new Error('ไฟล์นี้ไม่ใช่ไฟล์สำรองของโปรแกรม');
-      if (!confirm('กู้คืนข้อมูลจากไฟล์นี้ (' + d.bills.length + ' บิล)?\nข้อมูลปัจจุบันในเครื่อง (' + state.bills.length + ' บิล) จะถูกแทนที่ทั้งหมด')) return;
+      if (!confirm('กู้คืนข้อมูลจากไฟล์นี้ (' + d.bills.length + ' บิล)?\n' + (cloud.code
+        ? 'ข้อมูลในไฟล์จะถูกส่งเข้าไปรวมในฐานข้อมูลกลาง และมีผลกับทุกเครื่อง'
+        : 'ข้อมูลปัจจุบันในเครื่อง (' + state.bills.length + ' บิล) จะถูกแทนที่ทั้งหมด'))) return;
       localStorage.setItem(STORE_KEY, JSON.stringify(d));
-      state = loadState(); draft = null; refreshTop(); currentTab = 'history'; applyAuth(); toast('กู้คืนข้อมูลแล้ว');
+      state = loadState(); draft = null;
+      if (cloud.code) { cloud.since = 0; saveState(); }   // รายการที่ต่างจากเดิมจะถูกส่งขึ้นฐานข้อมูล แล้วดึงของร้านกลับมารวม refreshTop(); currentTab = 'history'; applyAuth(); toast('กู้คืนข้อมูลแล้ว');
     } catch (e) { alert('กู้คืนไม่สำเร็จ: ' + e.message); }
   };
   fr.readAsText(file);
 }
 
-/* ===================== 6) คลาวด์ + บอท LINE แจ้งยอด ===================== */
-// ส่งสำเนายอดบิล/รายการเงิน (ไม่ส่งรายชื่อผู้ใช้และเบอร์โทร) ขึ้นคลาวด์ เพื่อให้บอท LINE สรุปยอดได้แม้ปิดเครื่องนี้
+/* ===================== 6) ฐานข้อมูลกลาง (คลาวด์) + บอท LINE แจ้งยอด ===================== */
+// ข้อมูลทั้งหมด (บิล รายการเงิน ผู้ใช้ ร้าน การตั้งค่า) เก็บในฐานข้อมูลกลาง ทุกเครื่องเห็นชุดเดียวกัน
+// เครื่องเก็บสำเนาไว้ใน localStorage ด้วย จึงออกบิลต่อได้ตอนเน็ตหลุด แล้วส่งขึ้นเองเมื่อเน็ตกลับมา
 // คีย์ด้านล่างเป็นคีย์สาธารณะ ข้อมูลเข้าถึงได้ผ่านฟังก์ชันที่ต้องใช้ "รหัสร้าน" เท่านั้น
 const CLOUD_URL = 'https://vhrexjmzdcvlojzanvum.supabase.co';
 const CLOUD_API_KEY = 'sb_publishable_47xRsvJMYfqk1XSlW6qjaQ_8ABKblB5';
 const CLOUD_KEY = 'lotteryCashier.cloud';
 const LINE_HOOK = CLOUD_URL + '/functions/v1/lt-line-webhook';
-let cloud = {}, cloudLast = null, cloudBusy = false;
+const CLOUD_FIELDS = ['code', 'name', 'epoch', 'since', 'idx', 'nextNo', 'offSeq', 'at'];
+let cloud = {}, cloudRun = null;
 try { cloud = JSON.parse(localStorage.getItem(CLOUD_KEY) || '{}') || {}; } catch (e) { cloud = {}; }
+if (!cloud.dirty || typeof cloud.dirty !== 'object') cloud.dirty = {};   // รายการที่ยังไม่ได้ส่งขึ้นฐานข้อมูล: 'ชนิด|รหัส' -> 1
 function saveCloud() {
-  try { localStorage.setItem(CLOUD_KEY, JSON.stringify({ device: cloud.device, code: cloud.code || '', name: cloud.name || '' })); } catch (e) {}
+  try {
+    localStorage.setItem(CLOUD_KEY, JSON.stringify({
+      device: cloud.device, code: cloud.code || '', name: cloud.name || '', epoch: cloud.epoch || 0, since: cloud.since || 0,
+      idx: cloud.idx || 0, nextNo: cloud.nextNo || '', offSeq: cloud.offSeq || 0, at: cloud.at || 0, dirty: cloud.dirty
+    }));
+  } catch (e) {}
 }
-if (!cloud.device) {
-  cloud.device = (window.crypto && crypto.randomUUID) ? crypto.randomUUID() : Date.now().toString(36) + Math.random().toString(36).slice(2) + Math.random().toString(36).slice(2);
-  saveCloud();
+if (!cloud.device) { cloud.device = newId(); saveCloud(); }
+
+// ----- ติดตามว่ารายการไหนถูกแก้ในเครื่องนี้ (เทียบกับสำเนาล่าสุดที่รู้ว่าตรงกับฐานข้อมูล) -----
+const seen = new Map();
+const canon = o => JSON.stringify(o, (k, v) => (v && typeof v === 'object' && !Array.isArray(v)) ? Object.keys(v).sort().reduce((a, x) => { a[x] = v[x]; return a; }, {}) : v);
+function allRecs() {
+  const out = [];
+  state.bills.forEach(b => out.push(['bill', b.id, b]));
+  state.cash.forEach(c => out.push(['cash', c.id, c]));
+  state.users.forEach(u => out.push(['user', u.uid, u]));
+  Object.keys(state.shops).forEach(n => out.push(['shop', n, state.shops[n]]));
+  out.push(['conf', 'settings', state.settings]);
+  return out;
 }
-async function cloudRpc(fn, args) {
-  const res = await fetch(CLOUD_URL + '/rest/v1/rpc/lt_' + fn, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', apikey: CLOUD_API_KEY, Authorization: 'Bearer ' + CLOUD_API_KEY },
-    body: JSON.stringify(args || {})
+function recMap() { const m = new Map(); allRecs().forEach(([k, id, o]) => m.set(k + '|' + id, o)); return m; }
+function markSeen() { seen.clear(); allRecs().forEach(([k, id, o]) => seen.set(k + '|' + id, JSON.stringify(o))); }
+function trackChanges() {   // เรียกทุกครั้งก่อนบันทึกลงเครื่อง
+  if (!cloud.code) return;
+  let ch = false; const now = Date.now();
+  allRecs().forEach(([k, id, o]) => {
+    const key = k + '|' + id;
+    if (seen.get(key) === JSON.stringify(o)) return;
+    o.m = now; seen.set(key, JSON.stringify(o)); cloud.dirty[key] = 1; ch = true;
   });
+  if (ch) { saveCloud(); renderSyncStat(); setTimeout(cloudSync, 50); }
+}
+function markAllDirty() {   // ตอนเชื่อมครั้งแรก: ส่งทุกอย่างที่มีในเครื่องขึ้นไปรวม
+  allRecs().forEach(([k, id, o]) => {
+    if (o.m == null) o.m = Math.max(o.editedTs || 0, o.voidTs || 0, o.ts || 0);
+    cloud.dirty[k + '|' + id] = 1;
+  });
+  markSeen();
+}
+function persist() {   // บันทึกลงเครื่องโดยไม่นับเป็นการแก้ไข (ใช้หลังรับข้อมูลจากฐานข้อมูล)
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(state)); } catch (e) {}
+}
+function pendingCount() { return Object.keys(cloud.dirty).length; }
+
+async function cloudRpc(fn, args) {
+  let res;
+  try {
+    res = await fetch(CLOUD_URL + '/rest/v1/rpc/lt_' + fn, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', apikey: CLOUD_API_KEY, Authorization: 'Bearer ' + CLOUD_API_KEY },
+      body: JSON.stringify(args || {})
+    });
+  } catch (e) { throw new Error('ต่ออินเทอร์เน็ตไม่ได้'); }
   let data = null;
   try { data = await res.json(); } catch (e) {}
   if (!res.ok) throw new Error((data && data.message) || 'เชื่อมต่อไม่สำเร็จ (' + res.status + ')');
   return data;
 }
-function cloudPayload() {
-  return {
-    biz: state.settings.bizName,
-    bills: state.bills.map(b => ({
-      no: b.no, ts: b.ts, shop: b.shop, cashier: b.cashier, fee: b.fee, total: b.total, net: b.net, void: !!b.void,
-      tk: (b.sections || []).reduce((a, s) => a + (s.rows || []).reduce((x, r) => x + (r.qty || 0), 0), 0),
-      // รายละเอียดแต่ละฟอร์ม: อัตราลด, ยอดรวม, และ [เงินรางวัล, จำนวนใบ, ชื่อรางวัล] เฉพาะแถวที่มีจำนวน
-      sec: (b.sections || []).map(s => ({ r: s.rate, t: s.total, f: s.fee, rows: (s.rows || []).filter(r => r.qty > 0).map(r => [r.amount, r.qty, r.name]) }))
-    })),
-    // รายการเงิน: ส่งรายละเอียดไปด้วย เพื่อให้บอทแจ้งเตือนในห้อง LINE ทุกครั้งที่มีการเติม/นำเงินออก
-    cash: state.cash.map(c => {
-      const u = state.users.find(x => x.code === c.user);
-      return { id: c.id, ts: c.ts, type: c.type, amount: c.amount, void: !!c.void, cashAmt: cashPart(c), transfer: transferPart(c), person: c.person || '', note: c.note || '', by: u ? u.nick + ' ' + u.code : (c.user || '') };
-    })
+
+// ----- เลขที่บิล: เครื่องจองเลขถัดไปของร้านไว้ล่วงหน้า 1 เลข ; ถ้าเน็ตหลุดจนไม่มีเลขจอง ใช้เลขออฟไลน์ F<เครื่อง>-0001 -----
+function nextBillNo() {
+  const used = new Set(state.bills.map(b => b.no));
+  if (!cloud.code) {
+    do { state.seq = (state.seq || 0) + 1; } while (used.has('B' + pad(state.seq, 6)));
+    return 'B' + pad(state.seq, 6);
+  }
+  try {   // เผื่อเปิดโปรแกรมไว้หลายแท็บ: ใช้ค่าล่าสุดที่บันทึกไว้
+    const c = JSON.parse(localStorage.getItem(CLOUD_KEY) || '{}');
+    if (c && c.device === cloud.device) { cloud.nextNo = c.nextNo || ''; cloud.offSeq = Math.max(cloud.offSeq || 0, c.offSeq || 0); }
+  } catch (e) {}
+  let no = cloud.nextNo; cloud.nextNo = '';
+  while (!no || used.has(no)) { cloud.offSeq = (cloud.offSeq || 0) + 1; no = 'F' + (cloud.idx || 0) + '-' + pad(cloud.offSeq, 4); }
+  saveCloud();
+  return no;
+}
+
+// ----- ซิงก์: ส่งรายการที่แก้ในเครื่อง แล้วรับรายการที่เปลี่ยนจากเครื่องอื่น -----
+function cloudSync() {
+  if (!cloud.code) return Promise.resolve();
+  if (cloudRun) return cloudRun;
+  const run = async () => {
+    try { await syncLoop(); cloud.err = ''; cloud.at = Date.now(); }
+    catch (e) { cloud.err = e.message === 'bad_code' ? 'รหัสร้านไม่ถูกต้อง' : e.message; }
+    saveCloud(); renderSyncStat();
   };
+  let p;
+  try {   // เปิดหลายแท็บพร้อมกัน: ให้ซิงก์ทีละแท็บ
+    p = (navigator.locks && navigator.locks.request) ? navigator.locks.request('lotteryCashier.sync', { ifAvailable: true }, l => (l ? run() : null)) : run();
+  } catch (e) { p = run(); }
+  cloudRun = Promise.resolve(p).catch(() => {}).then(() => { cloudRun = null; });
+  return cloudRun;
+}
+async function syncLoop() {
+  for (let round = 0; round < 500; round++) {
+    const keys = Object.keys(cloud.dirty), recs = recMap(), sent = {}, changes = [], code = cloud.code;
+    keys.slice(0, 300).forEach(key => {
+      const o = recs.get(key);
+      if (!o) { delete cloud.dirty[key]; return; }
+      const j = JSON.stringify(o), p = key.indexOf('|'), k = key.slice(0, p), d = JSON.parse(j);
+      if (k === 'cash' && !d.by) { const u = state.users.find(x => x.code === d.user); d.by = u ? u.nick + ' ' + u.code : (d.user || ''); }
+      sent[key] = j; changes.push({ k, id: key.slice(p + 1), m: o.m || 0, d });
+    });
+    const wantNo = keys.length <= 300 && !cloud.nextNo;
+    const r = await cloudRpc('db_sync', { p_code: code, p_device: cloud.device, p_name: cloud.name || '', p_epoch: cloud.epoch || 0, p_since: cloud.since || 0, p_changes: changes, p_need_no: wantNo });
+    if (cloud.code !== code) return;   // ถูกยกเลิกการเชื่อมระหว่างรอ
+    const now = recMap();
+    Object.keys(sent).forEach(key => { const o = now.get(key); if (!o || JSON.stringify(o) === sent[key]) delete cloud.dirty[key]; });
+    const wiped = !!cloud.epoch && r.epoch !== cloud.epoch;   // เครื่องอื่นกดล้างข้อมูลเคลียร์บัญชีไปแล้ว
+    if (wiped) localWipe(r.wiped_ms || Infinity);
+    cloud.epoch = r.epoch; cloud.idx = r.idx;
+    if (wantNo && r.no && !cloud.nextNo && !state.bills.some(b => b.no === r.no)) cloud.nextNo = r.no;
+    const rows = r.rows || [], changed = applyRows(rows);
+    cloud.since = (r.more && rows.length) ? rows[rows.length - 1].rev : r.rev;
+    saveCloud();
+    if (wiped || changed) { persist(); afterRemoteChange(wiped); }
+    if (wiped) toast('มีการล้างข้อมูลเคลียร์บัญชีแล้ว — เริ่มรอบใหม่', 5000);
+    if (!r.more && !pendingCount()) break;
+  }
+}
+// ลบบิลและรายการเงินในเครื่องที่เกิดก่อนเวลา before (Infinity = ทั้งหมด) ; ผู้ใช้ ร้าน และการตั้งค่ายังอยู่
+function localWipe(before) {
+  const gone = [];
+  state.bills = state.bills.filter(b => b.ts >= before || (gone.push('bill|' + b.id), false));
+  state.cash = state.cash.filter(c => c.ts >= before || (gone.push('cash|' + c.id), false));
+  gone.forEach(k => { delete cloud.dirty[k]; seen.delete(k); });
+  state.seq = 0; cloud.nextNo = ''; cloud.offSeq = 0;
+}
+function applyRows(rows) {
+  if (!rows.length) return false;
+  const myUid = currentUser && currentUser.uid, notes = [];
+  const bi = new Map(state.bills.map((b, i) => [b.id, i])), ci = new Map(state.cash.map((c, i) => [c.id, i])), ui = new Map(state.users.map((u, i) => [u.uid, i]));
+  let changed = false;
+  const put = (list, idx, id, d) => {
+    const i = idx.get(id);
+    if (i == null) { idx.set(id, list.length); list.push(d); return null; }
+    const old = list[i]; list[i] = d; return old;
+  };
+  rows.forEach(r => {
+    const key = r.k + '|' + r.id, d = r.d;
+    if (cloud.dirty[key] || !d || typeof d !== 'object') return;   // เครื่องนี้มีการแก้ที่ยังไม่ได้ส่ง: ส่งของเราก่อน
+    d.m = r.m;
+    let cur = null, obj = d;
+    if (r.k === 'bill') { d.id = r.id; cur = state.bills[bi.get(r.id)]; }
+    else if (r.k === 'cash') { d.id = r.id; cur = state.cash[ci.get(r.id)]; }
+    else if (r.k === 'user') { d.uid = r.id; cur = state.users[ui.get(r.id)]; }
+    else if (r.k === 'shop') { cur = state.shops[r.id]; }
+    else if (r.k === 'conf' && r.id === 'settings') { cur = state.settings; obj = Object.assign(defaultState().settings, d); }
+    else return;
+    if (cur && canon(cur) === canon(obj)) { seen.set(key, JSON.stringify(cur)); return; }
+    if (r.k === 'bill') { const old = put(state.bills, bi, r.id, d); if (old && old.no !== d.no) notes.push('เลขบิล ' + old.no + ' ซ้ำกับเครื่องอื่น เปลี่ยนเป็น ' + d.no); }
+    else if (r.k === 'cash') put(state.cash, ci, r.id, d);
+    else if (r.k === 'user') put(state.users, ui, r.id, d);
+    else if (r.k === 'shop') state.shops[r.id] = d;
+    else state.settings = obj;
+    seen.set(key, JSON.stringify(obj)); changed = true;
+  });
+  if (!changed) return false;
+  const byTs = (a, b) => (a.ts || 0) - (b.ts || 0);
+  state.bills.sort(byTs); state.cash.sort(byTs); state.users.sort(byTs);
+  if (myUid) {
+    const u = state.users.find(x => x.uid === myUid);
+    if (u) {
+      if (u.code !== currentUser.code) { localStorage.setItem(SESSION_KEY, u.code); notes.push('รหัสผู้ใช้ของคุณซ้ำกับเครื่องอื่น เปลี่ยนเป็น ' + u.code); }
+      currentUser = u;
+    }
+  }
+  if (draft && draft.id) { const b = state.bills.find(x => x.id === draft.id); if (b) draft.no = b.no; }
+  if (notes.length) toast(notes.join(' · '), 8000);
+  return true;
+}
+// วาดหน้าจอใหม่หลังรับข้อมูลจากเครื่องอื่น โดยไม่รบกวนช่องที่กำลังพิมพ์อยู่
+function afterRemoteChange(force) {
+  refreshTop(); renderUserBox();
+  if (draft && draft.id && !state.bills.some(b => b.id === draft.id)) { draft = null; force = true; }   // บิลที่เปิดค้างไว้ถูกล้างไปแล้ว
+  if (!currentUser) {
+    if (authView === 'signup' && $('#suCode')) $('#suCode').value = nextUserCode();
+    return;
+  }
+  const a = document.activeElement, typing = !!(a && a.closest && a.closest('main') && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName));
+  if (currentTab === 'bill') { if (force || !draft || draft.locked) RENDER.bill(); return; }
+  if (force) { RENDER[currentTab](); return; }
+  if (currentTab === 'settings' || typing) return;
+  if (currentTab === 'cash' && $$('#tab-cash input').some(i => i.value !== '')) return;
+  RENDER[currentTab]();
 }
 function cloudStatusText() {
   if (!cloud.code) return '';
-  if (cloud.err) return '⚠️ ส่งข้อมูลขึ้นคลาวด์ไม่สำเร็จ: ' + cloud.err + ' (จะลองใหม่เอง)';
-  return cloud.at ? '✅ ส่งข้อมูลขึ้นคลาวด์ล่าสุด ' + fmtDT(cloud.at) : 'กำลังส่งข้อมูลขึ้นคลาวด์…';
+  const n = pendingCount(), wait = n ? ' · รอส่ง ' + n + ' รายการ' : '';
+  if (cloud.err) return '⚠️ ยังเชื่อมฐานข้อมูลไม่ได้: ' + cloud.err + wait + ' (ออกบิลต่อได้ ระบบจะส่งให้เองเมื่อเชื่อมได้)';
+  return cloud.at ? '✅ ซิงก์กับฐานข้อมูลกลางล่าสุด ' + fmtDT(cloud.at) + wait : 'กำลังซิงก์กับฐานข้อมูลกลาง…';
 }
-async function cloudSync(force) {
-  if (!cloud.code || cloudBusy) return;
-  const p = JSON.stringify(cloudPayload());
-  if (!force && p === cloudLast && !cloud.err) return;
-  cloudBusy = true;
-  try {
-    await cloudRpc('sync', { p_code: cloud.code, p_device: cloud.device, p_name: cloud.name || '', p_state: JSON.parse(p) });
-    cloudLast = p; cloud.at = Date.now(); cloud.err = '';
-  } catch (e) { cloud.err = e.message === 'bad_code' ? 'รหัสร้านไม่ถูกต้อง' : e.message; }
-  cloudBusy = false;
-  const el = $('#cloudStat'); if (el) el.textContent = cloudStatusText();
+function renderSyncStat() {
+  const el = $('#syncStat');
+  if (el) {
+    const n = pendingCount();
+    el.textContent = !cloud.code ? '' : cloud.err ? '⚠️ ออฟไลน์' + (n ? ' · รอส่ง ' + n : '') : n ? '☁️ กำลังส่ง ' + n + '…' : '☁️ ฐานข้อมูลกลาง ✓';
+    el.title = cloudStatusText();
+  }
+  const st = $('#cloudStat'); if (st) st.textContent = cloudStatusText();
 }
 function cloudCardHtml() {
-  const head = '<div class="card"><h3>คลาวด์ + บอท LINE แจ้งยอดประจำวัน</h3>';
+  const head = '<div class="card"><h3>ฐานข้อมูลกลาง + บอท LINE แจ้งยอดประจำวัน</h3>';
   if (!cloud.code) {
-    return head + '<p class="hint">เชื่อมแล้วโปรแกรมจะส่งสำเนายอดบิลและรายการเงินขึ้นคลาวด์ เพื่อให้บอท LINE สรุปยอดขึ้นเงินเข้ากลุ่มทุกวัน แม้ปิดเครื่องนี้ไปแล้ว (ไม่ส่งรายชื่อผู้ใช้และเบอร์โทร)</p><div class="row">' +
+    return head + '<p class="hint">เชื่อมแล้วบิล รายการเงิน ผู้ใช้ และการตั้งค่าจะเก็บในฐานข้อมูลกลางของร้าน ทุกเครื่องเห็นข้อมูลชุดเดียวกัน เปิดโปรแกรมเมื่อไหร่ก็ทำงานต่อจากเดิมได้ และบอท LINE สรุปยอดเข้ากลุ่มได้ทุกวัน (ชื่อเล่นและเบอร์โทรของผู้ใช้จะถูกเก็บในฐานข้อมูลด้วย)</p><div class="row">' +
       '<label class="f" style="flex:1;min-width:200px">รหัสร้าน (ตั้งเองครั้งแรก อย่างน้อย 6 ตัว)<input type="password" id="cloudCode" autocomplete="off"></label>' +
       '<label class="f" style="flex:1;min-width:160px">ชื่อเครื่องนี้<input type="text" id="cloudName" maxlength="40" placeholder="เช่น เคาน์เตอร์ 1"></label></div>' +
-      '<p class="hint">ทุกเครื่องที่ออกบิลต้องใส่รหัสร้านเดียวกัน จดรหัสเก็บไว้ ห้ามบอกคนนอก</p>' +
-      '<div class="row"><button class="btn primary" data-action="cloud-connect">เชื่อมคลาวด์</button></div></div>';
+      '<p class="hint">ทุกเครื่องต้องใส่รหัสร้านเดียวกัน จดรหัสเก็บไว้ ห้ามบอกคนนอก · ข้อมูลที่มีอยู่ในเครื่องนี้จะถูกส่งขึ้นไปรวมกับของร้าน</p>' +
+      '<div class="row"><button class="btn primary" data-action="cloud-connect">เชื่อมฐานข้อมูลร้าน</button></div></div>';
   }
   return head + '<p class="hint" id="cloudStat">' + esc(cloudStatusText()) + '</p>' +
     '<p class="hint" id="cloudLine">กำลังตรวจสถานะ LINE…</p>' +
@@ -1005,7 +1187,8 @@ async function cloudLoadInfo() {
       ' · ส่งสรุปทุกวัน ' + i.report_time + ' น.' + (i.enabled ? '' : ' (ปิดอยู่)') + (i.last_sent ? ' · ส่งล่าสุด ' + i.last_sent : '');
     if (document.activeElement !== $('#lineTime')) $('#lineTime').value = i.report_time;
     $('#lineOn').checked = !!i.enabled;
-    $('#cloudDevices').textContent = 'เครื่องที่ส่งข้อมูล: ' + (i.devices.map(d => (d.name || 'ไม่ตั้งชื่อ') + (d.id === cloud.device ? ' (เครื่องนี้)' : '') + ' ' + d.bills + ' บิล · ' + fmtDT(new Date(d.synced_at).getTime())).join(' | ') || '–');
+    $('#cloudDevices').textContent = 'ฐานข้อมูลกลาง: ' + (i.bills || 0) + ' บิลในรอบนี้' + (i.wiped_at ? ' · ล้างข้อมูลล่าสุด ' + fmtDT(new Date(i.wiped_at).getTime()) : '') +
+      ' · เครื่องที่เชื่อมอยู่: ' + (i.devices.map(d => (d.name || 'ไม่ตั้งชื่อ') + (d.id === cloud.device ? ' (เครื่องนี้)' : '') + ' · ' + fmtDT(new Date(d.synced_at).getTime())).join(' | ') || '–');
   } catch (e) {
     const el = $('#cloudLine'); if (el) el.textContent = e.message === 'bad_code' ? '⚠️ รหัสร้านไม่ถูกต้อง กด "ยกเลิกการเชื่อมเครื่องนี้" แล้วเชื่อมใหม่' : '⚠️ ตรวจสถานะไม่ได้: ' + e.message;
   }
@@ -1020,9 +1203,13 @@ async function cloudConnect() {
       await cloudRpc('setup', { p_code: code });
     }
     await cloudRpc('info', { p_code: code });
-    cloud.code = code; cloud.name = name; cloud.err = ''; cloud.at = 0; saveCloud(); cloudLast = null;
-    await cloudSync(true); RENDER.settings(); toast(cloud.err ? 'เชื่อมแล้ว แต่ส่งข้อมูลยังไม่สำเร็จ' : 'เชื่อมคลาวด์แล้ว');
-  } catch (e) { toast(e.message === 'bad_code' ? 'รหัสร้านไม่ถูกต้อง' : 'เชื่อมไม่สำเร็จ: ' + e.message); }
+  } catch (e) { toast(e.message === 'bad_code' ? 'รหัสร้านไม่ถูกต้อง' : 'เชื่อมไม่สำเร็จ: ' + e.message); return; }
+  Object.assign(cloud, { code, name, err: '', at: 0, epoch: 0, since: 0, nextNo: '', offSeq: 0, dirty: {} });
+  markAllDirty(); persist(); saveCloud();
+  await cloudSync();
+  if (currentUser) RENDER.settings(); else { authView = 'login'; applyAuth(); }
+  renderSyncStat();
+  toast(cloud.err ? 'เชื่อมแล้ว แต่ซิงก์ยังไม่สำเร็จ: ' + cloud.err : 'เชื่อมฐานข้อมูลร้านแล้ว', 4000);
 }
 async function cloudLineSave() {
   try {
@@ -1032,7 +1219,7 @@ async function cloudLineSave() {
 }
 async function cloudLineSend(kind) {
   try {
-    if (kind !== 'test') { await cloudSync(true); if (!confirm('ส่งสรุปยอดของวันนี้เข้ากลุ่ม LINE ตอนนี้?')) return; }
+    if (kind !== 'test') { await cloudSync(); if (!confirm('ส่งสรุปยอดของวันนี้เข้ากลุ่ม LINE ตอนนี้?')) return; }
     const r = await cloudRpc('send', { p_code: cloud.code, p_kind: kind });
     if (!r.request) { toast('ยังส่งไม่ได้ — ต้องมี Token และลงทะเบียนกลุ่มก่อน'); return; }
     for (let i = 0; i < 8; i++) {
@@ -1044,11 +1231,51 @@ async function cloudLineSend(kind) {
   } catch (e) { toast('ส่งไม่สำเร็จ: ' + e.message); }
 }
 function cloudDisconnect() {
-  if (!confirm('ยกเลิกการเชื่อมคลาวด์ของเครื่องนี้?\nบิลที่ออกจากเครื่องนี้หลังจากนี้จะไม่ถูกนับในยอดของบอท LINE (ข้อมูลในเครื่องไม่หาย)')) return;
-  cloud.code = ''; cloud.err = ''; saveCloud(); RENDER.settings(); toast('ยกเลิกการเชื่อมแล้ว');
+  const n = pendingCount();
+  if (!confirm('ยกเลิกการเชื่อมฐานข้อมูลกลางของเครื่องนี้?\nเครื่องนี้จะกลับไปเก็บข้อมูลแยกในเครื่องเอง ไม่เห็นบิลของเครื่องอื่น และบิลที่ออกหลังจากนี้จะไม่ถูกนับในยอดของร้าน' +
+    (n ? '\n\n⚠️ ยังมี ' + n + ' รายการที่ยังไม่ได้ส่งขึ้นฐานข้อมูล' : ''))) return;
+  Object.assign(cloud, { code: '', err: '', epoch: 0, since: 0, nextNo: '', offSeq: 0, dirty: {} });
+  saveCloud(); renderSyncStat(); RENDER.settings(); toast('ยกเลิกการเชื่อมแล้ว');
 }
-setTimeout(() => cloudSync(true), 1500);
-setInterval(() => cloudSync(false), 5000);
+// ล้างข้อมูลเคลียร์บัญชี: ลบบิลและรายการเงินทั้งหมด (ถ้าเชื่อมฐานข้อมูลกลาง = ทุกเครื่อง) แล้วเริ่มเลขบิลใหม่
+async function wipeAll() {
+  const keep = 'ผู้ใช้ การตั้งค่า และรายการรางวัลยังอยู่เหมือนเดิม';
+  if (prompt(cloud.code
+    ? 'ล้างข้อมูลเคลียร์บัญชี\nลบบิลและรายการเงินทั้งหมด "ของทุกเครื่อง" แล้วเริ่มรอบใหม่ (เลขบิลเริ่ม 1 ใหม่)\n' + keep + ' · ข้อมูลรอบนี้จะถูกเก็บสำรองไว้ในฐานข้อมูล\n\nพิมพ์คำว่า ลบ เพื่อยืนยัน'
+    : 'ล้างข้อมูลเคลียร์บัญชี\nลบบิลและรายการเงินทั้งหมดในเครื่องนี้ กู้คืนไม่ได้หากไม่มีไฟล์สำรอง\n' + keep + '\n\nพิมพ์คำว่า ลบ เพื่อยืนยัน') !== 'ลบ') return;
+  if (cloud.code) {
+    try {
+      await cloudSync(); if (cloudRun) await cloudRun;
+      await cloudSync();
+      if (cloud.err || pendingCount()) throw new Error(cloud.err || 'ยังส่งข้อมูลขึ้นฐานข้อมูลไม่ครบ');
+      const r = await cloudRpc('db_wipe', { p_code: cloud.code, p_device: cloud.device, p_epoch: cloud.epoch });
+      if (!r.ok) { await cloudSync(); toast('มีเครื่องอื่นล้างข้อมูลไปก่อนแล้ว', 4000); return; }
+      localWipe(Infinity); cloud.epoch = r.epoch; saveCloud();
+    } catch (e) { alert('ล้างข้อมูลไม่สำเร็จ — ต้องต่ออินเทอร์เน็ตเพื่อเคลียร์บัญชีให้ครบทุกเครื่อง\n(' + e.message + ')'); return; }
+  } else localWipe(Infinity);
+  persist(); draft = null; refreshTop(); currentTab = 'bill'; applyAuth(); cloudSync(); toast('ล้างข้อมูลแล้ว เริ่มรอบใหม่', 4000);
+}
+// เปิดโปรแกรมไว้หลายแท็บ/หลายหน้าต่างในเครื่องเดียวกัน: รับข้อมูลที่อีกแท็บบันทึก
+window.addEventListener('storage', e => {
+  if (e.key === CLOUD_KEY) {
+    try {
+      const c = JSON.parse(e.newValue || '{}') || {};
+      if (c.device && c.device !== cloud.device) return;
+      CLOUD_FIELDS.forEach(k => { cloud[k] = c[k]; }); cloud.dirty = c.dirty || {}; renderSyncStat();
+    } catch (err) {}
+  } else if (e.key === STORE_KEY) {
+    const uid = currentUser && currentUser.uid;
+    state = loadState(); markSeen();
+    if (uid) currentUser = state.users.find(u => u.uid === uid) || currentUser;
+    afterRemoteChange(false);
+  }
+});
+// เครื่องที่เชื่อมคลาวด์ไว้จากเวอร์ชันก่อน (ยังไม่เคยซิงก์กับฐานข้อมูลกลาง): ส่งทุกอย่างในเครื่องขึ้นไปรวม
+if (cloud.code && !cloud.epoch) { cloud.since = 0; markAllDirty(); persist(); saveCloud(); } else markSeen();
+setTimeout(cloudSync, 800);
+setInterval(() => { if (!document.hidden || pendingCount()) cloudSync(); }, 5000);
+window.addEventListener('online', () => cloudSync());
+document.addEventListener('visibilitychange', () => { if (!document.hidden) cloudSync(); });
 
 /* ===================== เหตุการณ์ ===================== */
 const ACTIONS = {
@@ -1097,10 +1324,8 @@ const ACTIONS = {
   'settings-save': saveSettings,
   'backup': () => { const d = new Date(); download('สำรองข้อมูลขึ้นเงิน-' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '-' + pad(d.getHours()) + pad(d.getMinutes()) + '.json', JSON.stringify(state, null, 1), 'application/json'); },
   'restore': () => $('#restoreFile').click(),
-  'wipe': () => {
-    if (prompt('การล้างข้อมูลจะลบบิลและรายการเงินทั้งหมด กู้คืนไม่ได้หากไม่มีไฟล์สำรอง\nพิมพ์คำว่า ลบ เพื่อยืนยัน') !== 'ลบ') return;
-    localStorage.removeItem(STORE_KEY); state = loadState(); draft = null; refreshTop(); currentTab = 'bill'; applyAuth(); toast('ล้างข้อมูลแล้ว');
-  },
+  'wipe': wipeAll,
+  'auth-show-cloud': () => { authView = 'cloud'; renderAuth(); $('#cloudCode').focus(); },
   'auth-login': login,
   'auth-signup': signup,
   'auth-show-signup': () => { authView = 'signup'; renderAuth(); $('#suNick').focus(); },
@@ -1169,7 +1394,7 @@ document.addEventListener('keydown', e => {
   }
 });
 
-refreshTop(); tick(); setInterval(tick, 1000); applyAuth();
+refreshTop(); tick(); setInterval(tick, 1000); applyAuth(); renderSyncStat();
 </script>
 <!-- ส่งสำเนาข้อมูลให้ตัวรายงาน LINE บนเครื่องนี้ (โฟลเดอร์ line-report) ถ้าตัวรายงานไม่ได้เปิด บรรทัดนี้ไม่มีผลอะไร โปรแกรมใช้ได้ตามปกติ -->
 <script src="http://127.0.0.1:8787/sync.js" async></script>
