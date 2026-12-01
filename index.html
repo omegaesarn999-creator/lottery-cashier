@@ -1161,6 +1161,8 @@ function cloudCardHtml() {
   }
   return head + '<p class="hint" id="cloudStat">' + esc(cloudStatusText()) + '</p>' +
     '<p class="hint" id="cloudLine">กำลังตรวจสถานะ LINE…</p>' +
+    // ขั้นตอนตั้งค่าบอทและช่อง Token/Secret: ซ่อนไว้เมื่อตั้งค่าครบแล้ว เปิดเองเฉพาะตอนยังตั้งไม่ครบ
+    '<details id="lineSetup" style="margin:8px 0"><summary class="hint" style="cursor:pointer">ตั้งค่าบอท LINE ใหม่ (ใช้เฉพาะตอนเปลี่ยนบอท)</summary>' +
     '<ol class="hint" style="padding-left:18px;margin:6px 0">' +
     '<li>ที่ LINE Developers เปิดแชนแนลของบอท คัดลอก Channel secret (แท็บ Basic settings) และ Channel access token (แท็บ Messaging API ล่างสุด) มาวางด้านล่าง แล้วกด "บันทึก LINE"</li>' +
     '<li>ในแท็บ Messaging API ตั้ง Webhook URL เป็น <b style="word-break:break-all">' + LINE_HOOK + '</b> แล้วเปิด Use webhook</li>' +
@@ -1168,7 +1170,7 @@ function cloudCardHtml() {
     '<li>กด "ส่งข้อความทดสอบ" ในกลุ่มพิมพ์ <b>ยอด</b> หรือ <b>เมนู</b> เพื่อเรียกดูยอดได้ทุกเมื่อ</li></ol>' +
     '<div class="row">' +
     '<label class="f" style="flex:1;min-width:180px">Channel access token<input type="password" id="lineTok" autocomplete="new-password" placeholder="เว้นว่าง = คงค่าเดิม"></label>' +
-    '<label class="f" style="flex:1;min-width:180px">Channel secret<input type="password" id="lineSec" autocomplete="new-password" placeholder="เว้นว่าง = คงค่าเดิม"></label></div>' +
+    '<label class="f" style="flex:1;min-width:180px">Channel secret<input type="password" id="lineSec" autocomplete="new-password" placeholder="เว้นว่าง = คงค่าเดิม"></label></div></details>' +
     '<div class="row" style="margin-top:10px">' +
     '<label class="f">เวลาส่งสรุปประจำวัน<input type="time" id="lineTime" value="20:00" style="width:130px"></label>' +
     '<label class="f" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" id="lineOn" checked> ส่งสรุปอัตโนมัติทุกวัน</label></div>' +
@@ -1185,6 +1187,7 @@ async function cloudLoadInfo() {
     const el = $('#cloudLine'); if (!el) return;
     el.textContent = 'LINE: Token ' + (i.token_set ? '✅' : '❌') + ' · Secret ' + (i.secret_set ? '✅' : '❌') + ' · กลุ่ม ' + (i.group_set ? '✅ ลงทะเบียนแล้ว' : '❌ ยังไม่ลงทะเบียน') +
       ' · ส่งสรุปทุกวัน ' + i.report_time + ' น.' + (i.enabled ? '' : ' (ปิดอยู่)') + (i.last_sent ? ' · ส่งล่าสุด ' + i.last_sent : '');
+    if (!(i.token_set && i.secret_set && i.group_set)) $('#lineSetup').open = true;
     if (document.activeElement !== $('#lineTime')) $('#lineTime').value = i.report_time;
     $('#lineOn').checked = !!i.enabled;
     $('#cloudDevices').textContent = 'ฐานข้อมูลกลาง: ' + (i.bills || 0) + ' บิลในรอบนี้' + (i.wiped_at ? ' · ล้างข้อมูลล่าสุด ' + fmtDT(new Date(i.wiped_at).getTime()) : '') +
@@ -1212,8 +1215,12 @@ async function cloudConnect() {
   toast(cloud.err ? 'เชื่อมแล้ว แต่ซิงก์ยังไม่สำเร็จ: ' + cloud.err : 'เชื่อมฐานข้อมูลร้านแล้ว', 4000);
 }
 async function cloudLineSave() {
+  // ส่ง Token/Secret เฉพาะเมื่อเปิดส่วนตั้งค่าบอทอยู่ (กันเบราว์เซอร์เติมรหัสที่จำไว้ลงช่องที่ซ่อน แล้วไปทับค่าจริง)
+  const open = $('#lineSetup').open, tok = open ? $('#lineTok').value.trim() : '', sec = open ? $('#lineSec').value.trim() : '';
+  if (tok && tok.length < 50) { toast('Channel access token ไม่ถูกต้อง (สั้นเกินไป) — ถ้าไม่ได้เปลี่ยนบอท ให้ลบช่องนี้ให้ว่าง', 5000); return; }
+  if (sec && sec.length < 20) { toast('Channel secret ไม่ถูกต้อง (สั้นเกินไป) — ถ้าไม่ได้เปลี่ยนบอท ให้ลบช่องนี้ให้ว่าง', 5000); return; }
   try {
-    await cloudRpc('save_line', { p_code: cloud.code, p_token: $('#lineTok').value, p_secret: $('#lineSec').value, p_time: $('#lineTime').value, p_enabled: $('#lineOn').checked });
+    await cloudRpc('save_line', { p_code: cloud.code, p_token: tok, p_secret: sec, p_time: $('#lineTime').value, p_enabled: $('#lineOn').checked });
     $('#lineTok').value = ''; $('#lineSec').value = ''; toast('บันทึก LINE แล้ว'); cloudLoadInfo();
   } catch (e) { toast('บันทึกไม่สำเร็จ: ' + e.message); }
 }
