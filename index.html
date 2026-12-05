@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#0f6b4f">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ร้านล๊อตเตอรี่">
 <title>โปรแกรมรับขึ้นเงินล๊อตเตอรี่</title>
 <style>
   :root {
@@ -97,7 +101,7 @@
   #userBox .btn { color: var(--ink); margin-left: 6px; padding: 2px 10px; }
   #auth { display: none; padding: 20px 12px; }
   body.logged-out #auth { display: block; }
-  body.logged-out #tabs, body.logged-out main, body.logged-out .cashline, body.logged-out #userBox { display: none; }
+  body.logged-out #tabs, body.logged-out #modes, body.logged-out main, body.logged-out .cashline, body.logged-out #userBox { display: none; }
   .authcard { max-width: 420px; margin: 24px auto; }
   .authcard h2 { text-align: center; }
   .authcard label.f { margin-bottom: 14px; }
@@ -129,8 +133,58 @@
   .btn:disabled { opacity: .45; cursor: not-allowed; }
   input:disabled { background: #f1f3f5; color: #333; -webkit-text-fill-color: #333; opacity: 1; }
 
+  /* โหมดของโปรแกรม: ขึ้นเงิน / ซื้อ-ขาย */
+  .modes { display: flex; background: rgba(0,0,0,.18); border-radius: 10px; padding: 3px; gap: 3px; }
+  .modes button { background: transparent; border: 0; color: #fff; padding: 7px 14px; border-radius: 8px; cursor: pointer; font-weight: 700; white-space: nowrap; }
+  .modes button.on { background: #ffd66b; color: #3d2c00; }
+  body.mode-trade .top { background: #24507a; }
+  body.mode-trade .tabs button.on { color: #24507a; }
+  body.mode-trade .cashline { display: none; }
+  .tabs button[hidden] { display: none; }
+  /* โหมดซื้อ */
+  #tab-buy { max-width: 560px; margin: 0 auto; }
+  #tab-sale { max-width: 600px; margin: 0 auto; }
+  #tab-buy { max-width: 600px; }
+  .buytable input.tqty { width: 80px; text-align: right; font-size: 17px; padding: 5px 8px; }
+  .buytable input.tprice { width: 84px; text-align: right; font-weight: 700; }
+  .buytable input.tprice:disabled { background: transparent; border-color: transparent; }
+  .buytable.custom input.tprice, input.tprice.diff { background: #fff6dc; border-color: #e6cf8a; }
+  .qlbl { font-size: 12px; color: var(--muted); margin-right: 4px; }
+  .tag.gold { background: #fff6dc; color: var(--gold); }
+  details.ratebox > summary { cursor: pointer; }
+  .rategrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 10px; margin-top: 10px; }
+  .rategrid input { width: 100%; text-align: right; font-weight: 700; font-size: 17px; }
+  .warnline { color: var(--gold); font-size: 14px; font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
+  .paytable td { border: 0; border-bottom: 1px solid var(--line); padding: 8px 4px; }
+  input.money { width: 150px; text-align: right; font-size: 17px; font-weight: 700; }
+  .bigv { font-size: 24px; color: var(--accent); }
+  .okv { color: var(--accent); font-weight: 700; }
+  .badv { color: var(--warn); font-weight: 700; }
+  .seg { display: flex; flex-wrap: wrap; gap: 6px; }
+  .stepper { display: inline-flex; align-items: center; gap: 3px; }
+  .stepper .btn.small { padding: 4px 9px; font-size: 16px; line-height: 1.1; }
+  .rategrid .stepper input { flex: 1; min-width: 0; }
+  .rategrid .stepper { display: flex; }
+  .rowp { font-size: 12px; line-height: 1.3; margin-top: 3px; white-space: nowrap; }
+  .rates3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .rates3 input { width: 100%; text-align: right; font-weight: 700; font-size: 17px; }
+  .sheet .bhead { display: flex; justify-content: space-between; align-items: flex-start; gap: 6px; border-bottom: 1px solid #000; padding-bottom: 3px; margin-bottom: 4px; }
+  .sheet .bhead h1 { text-align: left; }
+  .sheet .seqbox { border: 2px solid #000; border-radius: 4px; text-align: center; padding: 1px 6px; min-width: 24mm; }
+  .sheet .seqbox .seq { font-size: 24px; font-weight: 800; line-height: 1.05; }
+  .sheet .buycust { font-size: 14px; font-weight: 700; margin: 2px 0 4px; }
+
   /* มือถือ */
   @media (max-width: 640px) {
+    .modes { order: 2; }
+    .buytable input.tqty { width: 58px; }
+    .buytable input.tprice { width: 66px; }
+    .buytable .hint { font-size: 12px; }
+    .buytable th, .buytable td { padding: 5px 4px; }
+    .stepper .btn.small { padding: 3px 6px; }
+    input.money { width: 120px; }
+    .modes button { padding: 6px 10px; }
     body { font-size: 15px; }
     .top { padding: 8px 10px; gap: 6px 10px; }
     .brand { font-size: 17px; flex: 1; }
@@ -173,11 +227,21 @@
 
 <header class="top no-print">
   <div class="brand" id="bizNameTop"></div>
+  <div class="modes" id="modes">
+    <button data-mode="cashout">ขึ้นเงิน</button>
+    <button data-mode="trade">ซื้อ-ขาย</button>
+  </div>
   <nav class="tabs" id="tabs">
-    <button data-tab="bill">ออกบิล</button>
-    <button data-tab="cash">ลิ้นชักเงิน</button>
-    <button data-tab="history">ประวัติบิล</button>
-    <button data-tab="period">สรุปงวด</button>
+    <button data-tab="bill" data-mode="cashout">ออกบิล</button>
+    <button data-tab="cash" data-mode="cashout">ลิ้นชักเงิน</button>
+    <button data-tab="history" data-mode="cashout">ประวัติบิล</button>
+    <button data-tab="period" data-mode="cashout">สรุปงวด</button>
+    <button data-tab="sale" data-mode="trade">ขาย</button>
+    <button data-tab="buy" data-mode="trade">รับซื้อ</button>
+    <button data-tab="salehist" data-mode="trade">ประวัติขาย</button>
+    <button data-tab="buyhist" data-mode="trade">ประวัติรับซื้อ</button>
+    <button data-tab="stock" data-mode="trade">ปิดยอด / สต๊อก</button>
+    <button data-tab="sellers" data-mode="trade">รายชื่อลูกค้า</button>
     <button data-tab="settings">ตั้งค่า</button>
   </nav>
   <div class="top-right">
@@ -195,6 +259,12 @@
   <section id="tab-cash" hidden></section>
   <section id="tab-history" hidden></section>
   <section id="tab-period" hidden></section>
+  <section id="tab-sale" hidden></section>
+  <section id="tab-buy" hidden></section>
+  <section id="tab-salehist" hidden></section>
+  <section id="tab-buyhist" hidden></section>
+  <section id="tab-stock" hidden></section>
+  <section id="tab-sellers" hidden></section>
   <section id="tab-settings" hidden></section>
 </main>
 
@@ -229,7 +299,16 @@ function defaultState() {
     cash: [],
     seq: 0,
     users: [],   // { code: 'KJ001', nick, phone, ts }
-    userSeq: 0
+    userSeq: 0,
+    // โหมดซื้อ-ขาย (ไม่ถูกลบตอน "ล้างข้อมูลทั้งหมด" ของโหมดขึ้นเงิน)
+    sellers: [],   // ลูกค้าประจำที่นำสลากมาขายให้ร้าน { id, name, phone, note, ts, del }
+    buys: [],      // บิลรับซื้อ { id, ts, day, seq, sellerId, seller, items, tickets, total, custom, ... }
+    buyRates: {},  // ราคารับซื้อประจำวัน (ต่อใบ) 'YYYY-MM-DD' -> { box, pack, book, r2, s3, s4, s5, ts, by }
+    buyers: [],    // ลูกค้าที่ซื้อสลากหน้าร้าน { id, name, phone, note, ts, del }
+    sales: [],     // บิลขาย { id, ts, day, draw, seq, customer, items, gross, deposit, net, cash, transfer, owe, ... }
+    saleRates: {}, // ราคาขายประจำวัน (ต่อใบ)
+    trconf: {},    // { draw: งวดที่ตั้งเอง 'YYYY-MM-DD' หรือว่าง = อัตโนมัติ }
+    trclose: {}    // 'day:YYYY-MM-DD' -> เงินที่นับได้ตอนปิดยอด ; 'draw:YYYY-MM-DD' -> สต๊อกที่นับได้
   };
 }
 function loadState() {
@@ -240,7 +319,9 @@ function loadState() {
     return withIds({
       settings: Object.assign(d.settings, s.settings || {}),
       shops: s.shops || {}, bills: s.bills || [], cash: s.cash || [], seq: s.seq || 0,
-      users: s.users || [], userSeq: s.userSeq || 0
+      users: s.users || [], userSeq: s.userSeq || 0,
+      sellers: s.sellers || [], buys: s.buys || [], buyRates: s.buyRates || {},
+      buyers: s.buyers || [], sales: s.sales || [], saleRates: s.saleRates || {}, trconf: s.trconf || {}, trclose: s.trclose || {}
     });
   } catch (e) {
     alert('อ่านข้อมูลที่บันทึกไว้ไม่ได้: ' + e.message);
@@ -343,10 +424,23 @@ function cashBalance(before) {
 }
 
 /* ===================== แท็บ ===================== */
-let currentTab = 'bill';
+const MODE_KEY = 'lotteryCashier.mode';
+const MODE_HOME = { cashout: 'bill', trade: 'sale' };
+let currentMode = localStorage.getItem(MODE_KEY) === 'trade' ? 'trade' : 'cashout';
+let currentTab = MODE_HOME[currentMode];
 const RENDER = {};
+function setMode(m) {
+  if (!MODE_HOME[m]) return;
+  currentMode = m; localStorage.setItem(MODE_KEY, m);
+  showTab(MODE_HOME[m]);
+}
 function showTab(name) {
+  const tb = $('#tabs button[data-tab="' + name + '"]');
+  if (tb && tb.dataset.mode && tb.dataset.mode !== currentMode) { currentMode = tb.dataset.mode; localStorage.setItem(MODE_KEY, currentMode); }
   currentTab = name;
+  document.body.classList.toggle('mode-trade', currentMode === 'trade');
+  $$('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === currentMode));
+  $$('#tabs button').forEach(b => { b.hidden = !!b.dataset.mode && b.dataset.mode !== currentMode; });
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   $$('main > section').forEach(s => { s.hidden = s.id !== 'tab-' + name; });
   RENDER[name]();
@@ -424,8 +518,8 @@ function signup() {
   toast('สมัครแล้ว รหัสของคุณคือ ' + code);
 }
 function logout() {
-  if (draft && draftHasWork() && !confirm('ฟอร์มออกบิลมีข้อมูลที่ยังไม่ได้เซฟ ต้องการออกจากระบบหรือไม่?')) return;
-  localStorage.removeItem(SESSION_KEY); draft = null; closeSheet();
+  if (((draft && draftHasWork()) || tradeHasWork()) && !confirm('มีฟอร์มที่ยังไม่ได้เซฟ (ออกบิล / รับซื้อ / ขาย) ต้องการออกจากระบบหรือไม่?')) return;
+  localStorage.removeItem(SESSION_KEY); draft = null; tdraft.buy = tdraft.sale = null; closeSheet();
   line = {}; saveLine();   // คนถัดไปที่ใช้เครื่องนี้ต้องเข้าด้วย LINE ของตัวเอง
   applyAuth();
 }
@@ -849,6 +943,812 @@ function download(name, text, type) {
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
 
+/* ===================== โหมดซื้อ-ขาย: รับซื้อ / ขาย / ปิดยอด-สต๊อก ===================== */
+// ราคาทุกช่องเป็นบาทต่อใบ ; t = ใบต่อหน่วย ; books = นับเป็นกี่เล่ม ; set/sets = ชุดกี่ใบ / หน่วยละกี่ชุด
+// สูตรตามไฟล์ Excel เดิม (ขายออก / รับเข้า): แถวของชุด 3·4·5 ใบ ราคา +1 บาทต่อใบจากราคาก้อน ; แถว 2 = 20 ใบ
+const ROW_PLUS = 1;
+const TITEMS = [
+  { k: 'box', name: 'กล่อง', t: 300, books: 3, pk: 'box' },
+  { k: 'pack', name: 'ก้อน', t: 200, books: 2, pk: 'pack' },
+  { k: 'book', name: 'เล่ม', t: 100, books: 1, pk: 'book' },
+  { k: 'r2', name: 'แถว 2', t: 20, set: 2, sets: 10, pk: 'r2' },
+  { k: 's3p', name: 'ชุด3 ก้อน', t: 300, set: 3, sets: 100, pk: 's3' },
+  { k: 's3r', name: 'ชุด3 แถว', t: 30, set: 3, sets: 10, pk: 's3', plus: ROW_PLUS },
+  { k: 's4p', name: 'ชุด4 ก้อน', t: 400, set: 4, sets: 100, pk: 's4' },
+  { k: 's4r', name: 'ชุด4 แถว', t: 40, set: 4, sets: 10, pk: 's4', plus: ROW_PLUS },
+  { k: 's5p', name: 'ชุด5 ก้อน', t: 500, set: 5, sets: 100, pk: 's5' },
+  { k: 's5r', name: 'ชุด5 แถว', t: 50, set: 5, sets: 10, pk: 's5', plus: ROW_PLUS }
+];
+const TROWS = [   // แถวในฟอร์ม (หนึ่งราคา ต่อหนึ่งแถว)
+  { pk: 'box', name: 'กล่อง', ks: ['box'], sub: '300 ใบ (3 เล่ม)' },
+  { pk: 'pack', name: 'ก้อน', ks: ['pack'], sub: '200 ใบ (2 เล่ม)' },
+  { pk: 'book', name: 'เล่ม', ks: ['book'], sub: '100 ใบ' },
+  { pk: 'r2', name: 'แถว 2', ks: ['r2'], sub: '20 ใบ', set: true },
+  { pk: 's3', name: 'ชุด 3 ใบ', ks: ['s3p', 's3r'], sub: 'ก้อน 300 ใบ · แถว 30 ใบ (+1 บาท/ใบ)', set: true },
+  { pk: 's4', name: 'ชุด 4 ใบ', ks: ['s4p', 's4r'], sub: 'ก้อน 400 ใบ · แถว 40 ใบ (+1 บาท/ใบ)', set: true },
+  { pk: 's5', name: 'ชุด 5 ใบ', ks: ['s5p', 's5r'], sub: 'ก้อน 500 ใบ · แถว 50 ใบ (+1 บาท/ใบ)', set: true }
+];
+const TITEM = {}; TITEMS.forEach(i => { TITEM[i.k] = i; });
+const PKEYS = TROWS.map(r => r.pk);
+const SET_SIZES = [2, 3, 4, 5];
+const DEPOSITS = [500, 1000, 2000, 2500, 3000];
+const PRICE_STEP = 0.5;   // ราคาขยับทีละ 50 สตางค์
+const stepperHtml = inp => '<span class="stepper"><button type="button" class="btn small" data-action="price-step" data-d="-1" tabindex="-1">−</button>' + inp +
+  '<button type="button" class="btn small" data-action="price-step" data-d="1" tabindex="-1">+</button></span>';
+const dayKey = ts => { const d = new Date(ts); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); };
+const dayLabel = k => { const [y, m, d] = k.split('-').map(Number); return d + ' ' + TH_MONTHS[m - 1] + ' ' + (y + 543); };
+
+// ----- งวด (วันออกรางวัล): วันที่ 2–16 ขายงวดวันที่ 16 ; 17–สิ้นเดือน ขายงวดวันที่ 1 เดือนถัดไป ; ผู้ใช้ตั้งเองได้ที่แท็บปิดยอด -----
+const ymd = (y, m, d) => dayKey(new Date(y, m, d).getTime());
+function autoDraw(ts) { const d = new Date(ts), y = d.getFullYear(), m = d.getMonth(), n = d.getDate(); return n <= 1 ? ymd(y, m, 1) : n <= 16 ? ymd(y, m, 16) : ymd(y, m + 1, 1); }
+function currentDraw() { const o = state.trconf.draw; return (o && o >= dayKey(Date.now())) ? o : autoDraw(Date.now()); }
+const drawOf = r => r.draw || autoDraw(r.ts);
+const drawLabel = k => 'งวด ' + dayLabel(k);
+
+// ----- ราคาประจำวัน (รับซื้อ / ขาย) -----
+const RATE_MAP = kind => (kind === 'buy' ? state.buyRates : state.saleRates);
+function rateFor(map, day) {   // ราคาของวันนั้น ถ้าไม่มี ใช้ของวันล่าสุดก่อนหน้า
+  if (map[day]) return { day, r: map[day] };
+  const prev = Object.keys(map).filter(k => k < day).sort().pop();
+  return prev ? { day: prev, r: map[prev] } : { day: '', r: {} };
+}
+function basePrice(kind, day) {
+  const r = rateFor(RATE_MAP(kind), day || dayKey(Date.now())).r, o = {};
+  PKEYS.forEach(pk => { o[pk] = r[pk] || 0; });
+  return o;
+}
+
+// ----- การคำนวณ -----
+function calcTrade(qty, price) {
+  const items = [];
+  TITEMS.forEach(it => {
+    const q = Math.max(0, Math.floor(qty[it.k] || 0)); if (!q) return;
+    const base = price[it.pk] || 0, p = base > 0 ? round2(base + (it.plus || 0)) : 0;
+    items.push({ k: it.k, name: it.name, per: it.t, qty: q, price: p, tickets: q * it.t, sum: round2(q * it.t * p) });
+  });
+  const sets = {}; SET_SIZES.forEach(n => { sets[n] = 0; });
+  let books = 0;
+  items.forEach(i => { const it = TITEM[i.k]; if (it.books) books += i.qty * it.books; if (it.set) sets[it.set] += i.qty * it.sets; });
+  return { items, books, sets, tickets: items.reduce((a, i) => a + i.tickets, 0), total: round2(items.reduce((a, i) => a + i.sum, 0)) };
+}
+const recBooks = r => r.items.reduce((a, i) => a + i.qty * ((TITEM[i.k] || {}).books || 0), 0);
+const recSets = (r, n) => r.items.reduce((a, i) => { const it = TITEM[i.k]; return a + (it && it.set === n ? i.qty * it.sets : 0); }, 0);
+const recQty = (r, k) => r.items.reduce((a, i) => a + (i.k === k ? i.qty : 0), 0);
+const setName = n => (n === 2 ? 'แถว 2' : 'ชุด ' + n + ' ใบ');
+function fmtSets(n) {   // จำนวนชุด -> "x ก้อน y แถว" (1 ก้อน = 100 ชุด, 1 แถว = 10 ชุด)
+  if (!n) return '0';
+  const neg = n < 0, a = Math.abs(n), p = Math.floor(a / 100), r = Math.floor((a % 100) / 10), x = a % 10;
+  return (neg ? '−' : '') + ([p ? p + ' ก้อน' : '', r ? r + ' แถว' : '', x ? x + ' ชุด' : ''].filter(Boolean).join(' '));
+}
+const itemsText = items => items.filter(i => i.qty).map(i => i.name + ' ' + fmt0(i.qty)).join(' · ');
+function booksHtml(books, sets) {
+  return '<b>' + fmt0(books) + ' เล่ม</b>' + SET_SIZES.filter(n => sets[n]).map(n => '<div class="hint">' + setName(n) + ' ' + fmtSets(sets[n]) + '</div>').join('');
+}
+
+// ----- ลูกค้า: คนนำมาขาย (sellers) / ลูกค้าที่ซื้อ (buyers) -----
+const CUST_LIST = t => (t === 'buyer' ? state.buyers : state.sellers);
+const activeCust = t => CUST_LIST(t).filter(s => !s.del).sort((a, b) => a.name.localeCompare(b.name, 'th'));
+const activeSellers = () => activeCust('seller');
+const sameName = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
+function addCust(type, name, phone, note, quiet) {
+  name = String(name || '').trim();
+  if (!name) { toast('กรุณาใส่ชื่อลูกค้า'); return null; }
+  if (activeCust(type).some(s => sameName(s.name, name))) { if (!quiet) toast('มีลูกค้าชื่อ "' + name + '" อยู่แล้ว'); return null; }
+  const s = { id: newId(), name, phone: String(phone || '').trim(), note: String(note || '').trim(), ts: Date.now(), by: userLabel() };
+  CUST_LIST(type).push(s);
+  return s;
+}
+
+// ----- ฟอร์มรับซื้อ / ขาย -----
+const tdraft = { buy: null, sale: null };
+const tradeList = kind => (kind === 'buy' ? state.buys : state.sales);
+const nextSeq = (kind, f, v) => tradeList(kind).reduce((a, r) => (r[f] === v ? Math.max(a, r.seq || 0) : a), 0) + 1;
+function newTradeDraft(kind, who) {
+  const D = { kind, id: null, day: null, locked: false, qty: {}, price: basePrice(kind), custom: false, priceTouched: false, showSets: false };
+  if (kind === 'buy') Object.assign(D, { src: 'shop', sellerId: who || '', sellerName: '', poSrc: '', poFrom: '', taker: DEFAULT_TAKER, cash: 0, transfer: 0, note: '' });
+  else Object.assign(D, { customer: who || '', deposit: 0, cash: 0, transfer: 0, note: '' });
+  tdraft[kind] = D; return D;
+}
+// รับซื้อมี 2 แบบ: ซื้อหน้าร้าน (ลูกค้านำมาขาย) / ของจาก ปณ และรับจากต่างจังหวัด-ต่างอำเภอ
+const DEFAULT_TAKER = 'คุณพ่อ';   // ผู้รับซื้อฝั่งร้าน (ส่วนใหญ่คุณพ่อเป็นคนซื้อ)
+const BUY_SRC = { shop: 'ซื้อหน้าร้าน', po: 'ของจาก ปณ / ต่างจังหวัด' };
+const DEFAULT_PO = ['ปณ พระยืน (น้องหลิน)', 'ปณ ขอนแก่น (น้องหลิน)', 'ปณ ขอนแก่น (ของที่บ้าน)'];
+const FAR_SRC = ['รับจากต่างจังหวัด', 'รับจากต่างอำเภอ'];
+const poList = () => (Array.isArray(state.trconf.po) ? state.trconf.po : DEFAULT_PO);
+const srcOf = r => r.src || 'shop';
+const buyWho = r => (srcOf(r) === 'po' ? r.poSrc + (r.poFrom ? ' — ' + r.poFrom : '') : r.seller);
+function loadTradeDraft(kind, r, locked) {
+  const qty = {}, price = Object.assign(basePrice(kind, r.day), r.prices || {});
+  r.items.forEach(i => { qty[i.k] = i.qty; const it = TITEM[i.k]; if (it && !r.prices && i.price) price[it.pk] = round2(i.price - (it.plus || 0)); });
+  const D = { kind, id: r.id, day: r.day, locked, qty, price, custom: !!r.custom, priceTouched: true, showSets: r.items.some(i => i.qty && TITEM[i.k] && TITEM[i.k].set) };
+  if (kind === 'buy') Object.assign(D, { src: srcOf(r), sellerId: r.sellerId || '', sellerName: r.seller || '', poSrc: r.poSrc || '', poFrom: r.poFrom || '',
+    taker: r.taker || '', cash: r.cash || 0, transfer: r.transfer || 0, note: r.note || '' });
+  else Object.assign(D, { customer: r.customer || '', deposit: r.deposit || 0, cash: r.cash || 0, transfer: r.transfer || 0, note: r.note || '' });
+  tdraft[kind] = D; return D;
+}
+const draftHasTrade = kind => { const D = tdraft[kind]; return !!D && !D.locked && (!!D.id || Object.keys(D.qty).some(k => D.qty[k] > 0)); };
+const tradeHasWork = () => draftHasTrade('buy') || draftHasTrade('sale');
+
+function ratesCardHtml(kind) {
+  const map = RATE_MAP(kind), today = dayKey(Date.now()), tr = map[today], rt = rateFor(map, today), src = tr || rt.r;
+  const summary = TROWS.filter(r => src[r.pk] > 0).map(r => r.name + ' ' + fmt0(src[r.pk])).join(' · ');
+  return '<div class="card"><details class="ratebox"' + (tr ? '' : ' open') + '><summary><b>' + (kind === 'buy' ? 'ราคารับซื้อ' : 'ราคาขาย') + 'วันนี้</b> <span class="hint">' + dayLabel(today) + ' · บาทต่อใบ · กดเพื่อแก้</span>' +
+    '<div class="' + (tr ? 'hint' : 'warnline') + '">' + (tr ? esc(summary) : (rt.day ? '⚠️ ยังไม่ได้ตั้งราคาวันนี้ — ใช้ราคาของ ' + dayLabel(rt.day) + ': ' + esc(summary) : '⚠️ ยังไม่ได้ตั้งราคา')) + '</div></summary>' +
+    '<div class="rategrid">' + TROWS.map(r => {
+      const inp = '<input type="number" class="trate" data-kind="' + kind + '" data-pk="' + r.pk + '" min="0" step="' + PRICE_STEP + '" inputmode="decimal" value="' + (src[r.pk] ? src[r.pk] : '') + '">';
+      return '<label class="f">' + r.name + (kind === 'buy' ? stepperHtml(inp) : inp) + (r.ks.length > 1 ? '<span class="hint">แถว = ราคานี้ +1</span>' : '') + '</label>';
+    }).join('') + '</div>' +
+    '<div class="row" style="margin-top:10px;justify-content:space-between;align-items:center"><span class="hint">' + (tr ? 'ตั้งเมื่อ ' + fmtTime(tr.ts) + ' น.' + (tr.by ? ' โดย ' + esc(tr.by) : '') : 'ช่องที่ไม่ขายเว้นว่างได้ · แถวของชุด 3·4·5 ใบ คิดราคา +1 บาทให้เอง') + '</span>' +
+    '<button class="btn' + (tr ? '' : ' primary') + '" data-action="trate-save" data-kind="' + kind + '">บันทึกราคาวันนี้</button></div></details></div>';
+}
+function itemsTableHtml(kind, priceOn) {
+  const D = tdraft[kind], dis = D.locked ? ' disabled' : '', pdis = priceOn ? '' : ' disabled';
+  const base = kind === 'sale' ? basePrice('sale', D.day) : null;
+  const rows = TROWS.filter(r => !r.set || D.showSets || r.ks.some(k => D.qty[k] > 0));
+  const qin = (k, label) => (label ? '<span class="qlbl">' + label + '</span>' : '') +
+    '<input class="tqty" type="number" min="0" step="1" inputmode="numeric" enterkeyhint="next" data-kind="' + kind + '" data-k="' + k + '" value="' + (D.qty[k] || '') + '"' + dis + '>';
+  return '<table class="buytable' + (kind === 'buy' && D.custom ? ' custom' : '') + '"><tr><th>รายการ</th><th class="n">จำนวน</th><th class="n">ราคา/ใบ</th><th class="n">ยอด</th></tr>' +
+    rows.map(r => {
+      const diff = base && D.price[r.pk] > 0 && base[r.pk] > 0 && D.price[r.pk] !== base[r.pk];
+      return '<tr><td><b>' + r.name + '</b><div class="hint">' + r.sub + '</div></td><td class="n">' +
+        (r.ks.length > 1 ? '<div>' + qin(r.ks[0], 'ก้อน') + '</div><div style="margin-top:4px">' + qin(r.ks[1], 'แถว') + '</div>' : qin(r.ks[0])) + '</td>' +
+        '<td class="n">' + (function () {
+          const inp = '<input class="tprice' + (diff ? ' diff' : '') + '" type="number" min="0" step="' + PRICE_STEP + '" inputmode="decimal" data-kind="' + kind + '" data-pk="' + r.pk + '" value="' + (D.price[r.pk] || '') + '"' + pdis + '>';
+          return kind === 'buy' && priceOn ? stepperHtml(inp) : inp;
+        })() + (r.ks.length > 1 ? '<div class="hint rowp" id="' + kind + '-rowp-' + r.pk + '"></div>' : '') + '</td>' +
+        '<td class="n" id="' + kind + '-sum-' + r.pk + '"></td></tr>';
+    }).join('') +
+    '<tr class="sum"><td>รวม<div class="hint">ตรวจสอบจำนวนเล่ม</div></td><td class="n" id="' + kind + '-books"></td><td></td><td class="n" id="' + kind + '-total"></td></tr></table>' +
+    (rows.length < TROWS.length && !D.locked ? '<button class="btn small" data-action="trade-sets" data-kind="' + kind + '" style="margin-top:8px">+ แถว 2 / ชุด 3 · 4 · 5 ใบ</button>' : '');
+}
+function recalcTrade(kind) {
+  const D = tdraft[kind], r = calcTrade(D.qty, D.price);
+  TROWS.forEach(row => {
+    const el = $('#' + kind + '-sum-' + row.pk); if (!el) return;
+    const its = r.items.filter(i => row.ks.includes(i.k)), s = round2(its.reduce((a, i) => a + i.sum, 0)), t = its.reduce((a, i) => a + i.tickets, 0);
+    el.innerHTML = t ? fmt(s) + '<div class="hint">' + fmt0(t) + ' ใบ</div>' : '';
+    // ชุด 3·4·5 ใบ: แสดงราคาแถว = (ราคาก้อน + 1 บาท) × 30/40/50 ใบ
+    const rp = $('#' + kind + '-rowp-' + row.pk), p = D.price[row.pk] || 0;
+    if (rp) { const it = TITEM[row.ks[1]]; rp.innerHTML = p > 0 ? 'แถว ' + fmt(p + it.plus) + '/ใบ<br>= แถวละ ' + fmt(round2((p + it.plus) * it.t)) : ''; }
+  });
+  $('#' + kind + '-books').innerHTML = booksHtml(r.books, r.sets);
+  $('#' + kind + '-total').textContent = fmt(r.total);
+  if (kind === 'buy') {
+    const owe = round2(r.total - D.cash - D.transfer), o = $('#buy-owe');
+    $('#buy-bar').textContent = fmt(r.total); $('#buy-pay-total').textContent = fmt(r.total);
+    o.textContent = !r.total ? '–' : owe > 0 ? 'ค้างจ่าย ' + fmt(owe) : owe < 0 ? 'จ่ายเกิน ' + fmt(-owe) : 'จ่ายครบ ✓';
+    o.className = !r.total ? '' : owe === 0 ? 'okv' : 'badv';
+    return r;
+  }
+  const net = round2(r.total - D.deposit), owe = round2(net - D.cash - D.transfer), o = $('#sale-owe');
+  $('#sale-gross').textContent = fmt(r.total);
+  $('#sale-net').textContent = fmt(net);
+  $('#sale-bar').textContent = fmt(net);
+  o.textContent = !r.total ? '–' : owe > 0 ? 'ค้างชำระ ' + fmt(owe) : owe < 0 ? 'รับเกิน ' + fmt(-owe) : 'รับเงินครบ ✓';
+  o.className = !r.total ? '' : owe === 0 ? 'okv' : 'badv';
+  return r;
+}
+function bannerHtml(kind, saved, D) {
+  if (!saved) return '';
+  const what = (kind === 'buy' ? 'บิลรับซื้อ' : 'บิลขาย') + 'ลำดับที่ ' + saved.seq;
+  return D.locked
+    ? '<div class="banner">' + what + ' บันทึกแล้ว · ' + dayLabel(saved.day) + ' ' + fmtTime(saved.ts) + ' น.' + (saved.void ? ' — ยกเลิกแล้ว' : ' — กด "บิลใหม่" เพื่อทำรายการคนถัดไป') + '</div>'
+    : '<div class="banner edit">กำลังแก้ไข' + what + ' (' + dayLabel(saved.day) + ' ' + fmtTime(saved.ts) + ' น.) — แก้แล้วกด "เซฟบิล"</div>';
+}
+function actionBarHtml(kind, label, D, saved) {
+  const dis = D.locked ? ' disabled' : '';
+  return '<div class="actionbar"><div class="paybar"><span>' + label + '</span><b id="' + kind + '-bar"></b></div><div class="btns">' +
+    '<button class="btn' + (D.locked ? ' primary' : '') + '" data-action="trade-new" data-kind="' + kind + '">บิลใหม่</button>' +
+    '<button class="btn' + (D.locked ? '' : ' primary') + '" data-action="trade-save" data-kind="' + kind + '"' + dis + '>เซฟบิล</button>' +
+    '<button class="btn" data-action="trade-save-print" data-kind="' + kind + '"' + (saved && saved.void ? ' disabled' : '') + '>ปริ๊นบิล</button>' +
+    '<button class="btn" data-action="trade-edit" data-kind="' + kind + '"' + (D.locked && saved && !saved.void ? '' : ' disabled') + '>แก้ไขบิล</button></div></div>';
+}
+
+RENDER.buy = function () {
+  const D = tdraft.buy || newTradeDraft('buy'), dis = D.locked ? ' disabled' : '';
+  if (!D.custom) D.price = basePrice('buy', D.day);
+  const saved = D.id ? state.buys.find(b => b.id === D.id) : null, today = dayKey(Date.now());
+  const sellers = activeSellers();
+  let opts = '<option value="">— เลือกลูกค้า —</option>' + sellers.map(s => '<option value="' + esc(s.id) + '"' + (s.id === D.sellerId ? ' selected' : '') + '>' + esc(s.name) + '</option>').join('');
+  if (D.sellerId && !sellers.some(s => s.id === D.sellerId)) {
+    const s = state.sellers.find(x => x.id === D.sellerId);
+    opts += '<option value="' + esc(D.sellerId) + '" selected>' + esc((s && s.name) || D.sellerName) + ' (ลบจากรายชื่อแล้ว)</option>';
+  }
+  const po = D.src === 'po', pos = poList().concat(FAR_SRC);
+  if (po && D.poSrc && !pos.includes(D.poSrc)) pos.push(D.poSrc);
+  const takers = Array.from(new Set([DEFAULT_TAKER].concat(state.buys.map(b => b.taker).filter(Boolean))));
+  const money = (id, v) => '<input type="number" id="' + id + '" class="money" min="0" step="1" inputmode="decimal" value="' + (v || '') + '"' + dis + '>';
+  $('#tab-buy').innerHTML =
+    '<h2>รับซื้อสลาก <span class="hint">' + drawLabel(saved ? drawOf(saved) : currentDraw()) + '</span></h2>' + cloudNoteHtml() +
+    '<div class="seg srcseg">' + Object.keys(BUY_SRC).map(k => '<button class="btn' + (D.src === k ? ' primary' : '') + '" data-action="buy-src" data-src="' + k + '"' + (D.locked && D.src !== k ? ' disabled' : '') + '>' + BUY_SRC[k] + '</button>').join('') + '</div>' +
+    ratesCardHtml('buy') + bannerHtml('buy', saved, D) +
+    '<div class="card"><div class="row">' +
+    (po
+      ? '<label class="f" style="flex:1;min-width:200px">รับของจาก<select id="buyPoSrc"' + dis + '><option value="">— เลือกแหล่ง —</option>' +
+        pos.map(p => '<option' + (p === D.poSrc ? ' selected' : '') + '>' + esc(p) + '</option>').join('') + '</select></label>' +
+        (FAR_SRC.includes(D.poSrc) ? '<label class="f" style="flex:1;min-width:180px">จากใคร / จังหวัด-อำเภอไหน<input type="text" id="buyPoFrom" maxlength="60" autocomplete="off" value="' + esc(D.poFrom) + '"' + dis + '></label>' : '')
+      : '<label class="f" style="flex:1;min-width:200px">ลูกค้าที่นำมาขาย<select id="buySeller"' + dis + '>' + opts + '</select></label>' +
+        (D.locked ? '' : '<button class="btn" data-action="seller-quick">+ ลูกค้าใหม่</button>')) +
+    '<div class="stat" style="padding:6px 14px"><div class="k">ลำดับที่ (วันนี้)</div><div class="v">' + (saved ? saved.seq : nextSeq('buy', 'day', today)) + '</div></div></div>' +
+    '<div class="row" style="margin-top:10px"><label class="f" style="flex:1;min-width:160px">ผู้รับซื้อ (ฝั่งร้าน)<input type="text" id="buyTaker" list="takerlist" maxlength="40" autocomplete="off" value="' + esc(D.taker) + '"' + dis + '></label>' +
+    '<datalist id="takerlist">' + takers.map(n => '<option value="' + esc(n) + '">').join('') + '</datalist></div></div>' +
+    '<div class="card"><div class="formhead"><span>' + (po ? 'รายการที่รับเข้า ' : 'รายการที่นำมาขาย ') + (D.custom ? '<span class="tag gold">ราคาพิเศษ</span>' : '<span class="tag ok">ราคาประจำวัน</span>') + '</span>' +
+    (D.locked ? '' : D.custom ? '<button class="btn small" data-action="buy-price-reset">ใช้ราคาประจำวัน</button>' : '<button class="btn small" data-action="buy-price-edit">✏️ แก้ไขราคา</button>') + '</div>' +
+    itemsTableHtml('buy', D.custom && !D.locked) +
+    (D.custom && !D.locked ? '<p class="hint">ราคาพิเศษใช้กับบิลนี้เท่านั้น บิลถัดไปกลับไปใช้ราคาประจำวัน</p>' : '') + '</div>' +
+    '<div class="card"><h3>จ่ายเงิน</h3><table class="paytable">' +
+    '<tr class="sum"><td>ยอดที่ต้องจ่าย</td><td class="n"><b id="buy-pay-total" class="bigv"></b></td></tr>' +
+    '<tr><td>จ่ายเงินสด <button class="btn small" data-action="buy-full" data-f="cash"' + dis + '>จ่ายเต็ม</button></td><td class="n">' + money('buyCash', D.cash) + '</td></tr>' +
+    '<tr><td>จ่ายเงินโอน <button class="btn small" data-action="buy-full" data-f="transfer"' + dis + '>จ่ายเต็ม</button></td><td class="n">' + money('buyTransfer', D.transfer) + '</td></tr>' +
+    '<tr><td>สถานะ</td><td class="n"><b id="buy-owe"></b></td></tr></table>' +
+    '<label class="f" style="margin-top:10px">หมายเหตุ<input type="text" id="buyNote" maxlength="100" autocomplete="off" value="' + esc(D.note) + '"' + dis + '></label></div>' +
+    actionBarHtml('buy', po ? 'ยอดที่ต้องจ่าย' : 'จ่ายลูกค้า', D, saved);
+  recalcTrade('buy');
+};
+
+RENDER.sale = function () {
+  const D = tdraft.sale || newTradeDraft('sale'), dis = D.locked ? ' disabled' : '';
+  if (!D.locked && !D.id && !D.priceTouched) D.price = basePrice('sale');
+  const saved = D.id ? state.sales.find(s => s.id === D.id) : null, draw = saved ? drawOf(saved) : currentDraw();
+  const money = (id, v) => '<input type="number" id="' + id + '" class="money" min="0" step="1" inputmode="decimal" value="' + (v || '') + '"' + dis + '>';
+  $('#tab-sale').innerHTML =
+    '<h2>ขายสลาก <span class="hint">' + drawLabel(draw) + '</span></h2>' + cloudNoteHtml() + ratesCardHtml('sale') + bannerHtml('sale', saved, D) +
+    '<div class="card"><div class="row">' +
+    '<label class="f" style="flex:1;min-width:200px">ชื่อลูกค้า (เว้นว่าง = หน้าร้าน)<input type="text" id="saleCustomer" list="buyerlist" maxlength="60" autocomplete="off" enterkeyhint="next" value="' + esc(D.customer) + '"' + dis + '></label>' +
+    '<datalist id="buyerlist">' + activeCust('buyer').map(b => '<option value="' + esc(b.name) + '">').join('') + '</datalist>' +
+    '<div class="stat" style="padding:6px 14px"><div class="k">ลำดับที่ (งวดนี้)</div><div class="v">' + (saved ? saved.seq : nextSeq('sale', 'draw', draw)) + '</div></div></div></div>' +
+    '<div class="card"><div class="formhead"><span>รายการขาย</span></div>' + itemsTableHtml('sale', !D.locked) +
+    '<p class="hint">ราคาตั้งต้นมาจากราคาขายวันนี้ แก้ได้ทุกช่อง (ช่องสีเหลือง = ไม่ตรงราคาวันนี้)</p></div>' +
+    '<div class="card"><h3>ชำระเงิน</h3><table class="paytable">' +
+    '<tr><td>ยอดขาย</td><td class="n"><b id="sale-gross"></b></td></tr>' +
+    '<tr><td>หักมัดจำ<div class="chips">' + DEPOSITS.map(v => '<button class="btn small" data-action="sale-dep" data-v="' + v + '"' + dis + '>' + fmt0(v) + '</button>').join('') +
+    '<button class="btn small" data-action="sale-dep" data-v="0"' + dis + '>ไม่มี</button></div></td><td class="n">' + money('saleDeposit', D.deposit) + '</td></tr>' +
+    '<tr class="sum"><td>ยอดสุทธิ (ต้องรับเงิน)</td><td class="n"><b id="sale-net" class="bigv"></b></td></tr>' +
+    '<tr><td>เงินสด <button class="btn small" data-action="sale-full" data-f="cash"' + dis + '>รับเต็ม</button></td><td class="n">' + money('saleCash', D.cash) + '</td></tr>' +
+    '<tr><td>เงินโอน <button class="btn small" data-action="sale-full" data-f="transfer"' + dis + '>รับเต็ม</button></td><td class="n">' + money('saleTransfer', D.transfer) + '</td></tr>' +
+    '<tr><td>สถานะ</td><td class="n"><b id="sale-owe"></b></td></tr></table>' +
+    '<label class="f" style="margin-top:10px">หมายเหตุ<input type="text" id="saleNote" maxlength="100" autocomplete="off" value="' + esc(D.note) + '"' + dis + '></label></div>' +
+    actionBarHtml('sale', 'ยอดสุทธิ', D, saved);
+  recalcTrade('sale');
+};
+
+function saveTradeRate(kind) {
+  const v = {};
+  $$('.trate[data-kind="' + kind + '"]').forEach(el => { v[el.dataset.pk] = Math.max(0, round2(num(el.value))); });
+  if (!PKEYS.some(pk => v[pk] > 0)) { toast('กรุณาใส่ราคาอย่างน้อย 1 ช่อง'); return; }
+  RATE_MAP(kind)[dayKey(Date.now())] = Object.assign(v, { ts: Date.now(), by: userLabel() });
+  if (!saveState()) return;
+  const D = tdraft[kind];
+  if (kind === 'sale' && D && !D.locked && !D.id) { D.price = basePrice('sale'); D.priceTouched = false; }
+  RENDER[kind](); toast('บันทึก' + (kind === 'buy' ? 'ราคารับซื้อ' : 'ราคาขาย') + 'วันนี้แล้ว');
+}
+function printTrade(kind, r) { openSheet(tradeSheetHtml(kind, r)); setTimeout(() => window.print(), 150); }
+function saveTrade(kind, andPrint) {
+  const D = tdraft[kind], list = tradeList(kind);
+  let rec = D.id ? list.find(x => x.id === D.id) : null;
+  if (D.locked) { if (andPrint && rec && !rec.void) printTrade(kind, rec); return; }
+  if (kind === 'buy') {
+    if (D.src === 'po') {
+      if (!D.poSrc) { toast('กรุณาเลือกว่ารับของจากที่ไหน'); $('#buyPoSrc').focus(); return; }
+      if (FAR_SRC.includes(D.poSrc) && !D.poFrom.trim()) { toast('กรุณาใส่ว่ารับจากใคร / จังหวัด-อำเภอไหน'); $('#buyPoFrom').focus(); return; }
+    } else if (!D.sellerId) { toast('กรุณาเลือกลูกค้า'); $('#buySeller').focus(); return; }
+    if (!D.custom) D.price = basePrice('buy', D.day);
+  }
+  const r = calcTrade(D.qty, D.price);
+  if (!r.items.length) { toast('ยังไม่ได้ใส่จำนวน'); return; }
+  const noPrice = r.items.filter(i => !(i.price > 0));
+  if (noPrice.length) { toast('ยังไม่มีราคาของ ' + noPrice.map(i => i.name).join(', ') + (kind === 'buy' ? ' — ใส่ราคาวันนี้ หรือกด "แก้ไขราคา"' : ' — ใส่ราคาในช่องราคา/ใบ'), 5000); return; }
+  const prices = {};
+  r.items.forEach(i => { const pk = TITEM[i.k].pk; prices[pk] = D.price[pk]; });
+  let fields;
+  if (kind === 'buy') {
+    const po = D.src === 'po', s = po ? null : state.sellers.find(x => x.id === D.sellerId);
+    const cash = round2(D.cash), transfer = round2(D.transfer), owe = round2(r.total - cash - transfer);
+    if (owe < 0) { toast('จ่ายเงินเกินยอด ' + fmt(-owe) + ' บาท — ใส่เฉพาะยอดที่จ่ายจริง', 5000); return; }
+    if (owe > 0 && !confirm('ยังค้างจ่าย ' + fmt(owe) + ' บาท\nบันทึกบิลไว้ก่อนหรือไม่? (แก้ไขบิลเพื่อจ่ายเงินภายหลังได้)')) return;
+    fields = { src: po ? 'po' : 'shop', sellerId: po ? '' : D.sellerId, seller: po ? '' : (s ? s.name : D.sellerName),
+      poSrc: po ? D.poSrc : '', poFrom: po && FAR_SRC.includes(D.poSrc) ? D.poFrom.trim() : '', taker: D.taker.trim() || DEFAULT_TAKER,
+      items: r.items, prices, tickets: r.tickets, books: r.books, total: r.total, cash, transfer, owe, note: D.note.trim(), custom: !!D.custom };
+  } else {
+    const deposit = round2(D.deposit), net = round2(r.total - deposit), cash = round2(D.cash), transfer = round2(D.transfer), owe = round2(net - cash - transfer);
+    if (net < 0) { toast('มัดจำมากกว่ายอดขาย'); return; }
+    if (owe < 0) { toast('รับเงินเกินยอดสุทธิ ' + fmt(-owe) + ' บาท — ใส่เฉพาะยอดที่รับจริง (หักเงินทอนแล้ว)', 5000); return; }
+    if (owe > 0 && !confirm('ยังค้างชำระ ' + fmt(owe) + ' บาท\nบันทึกบิลไว้ก่อนหรือไม่? (แก้ไขบิลเพื่อรับเงินภายหลังได้)')) return;
+    const customer = D.customer.trim() || 'หน้าร้าน', base = basePrice('sale', rec ? rec.day : null);
+    let buyer = customer === 'หน้าร้าน' ? null : activeCust('buyer').find(b => sameName(b.name, customer));
+    if (!buyer && customer !== 'หน้าร้าน') buyer = addCust('buyer', customer, '', '', true);   // ลูกค้าใหม่: จำชื่อไว้ให้อัตโนมัติ
+    fields = { customer, buyerId: buyer ? buyer.id : '', items: r.items, prices, tickets: r.tickets, books: r.books, sets: r.sets,
+      gross: r.total, deposit, net, cash, transfer, owe, note: D.note.trim(), custom: Object.keys(prices).some(pk => prices[pk] !== base[pk]) };
+  }
+  if (rec) Object.assign(rec, fields, { editedTs: Date.now(), editedBy: userLabel() });
+  else {
+    const ts = Date.now(), day = dayKey(ts), draw = currentDraw();
+    rec = Object.assign({ id: newId(), ts, day, draw, seq: kind === 'buy' ? nextSeq('buy', 'day', day) : nextSeq('sale', 'draw', draw),
+      by: userLabel(), user: currentUser ? currentUser.code : '', void: false }, fields);
+    list.push(rec);
+  }
+  if (!saveState()) return;
+  loadTradeDraft(kind, rec, true); RENDER[kind]();
+  toast((rec.editedTs ? 'บันทึกการแก้ไขบิลลำดับที่ ' : (kind === 'buy' ? 'เซฟบิลรับซื้อ ลำดับที่ ' : 'เซฟบิลขาย ลำดับที่ ')) + rec.seq + ' แล้ว');
+  if (andPrint) printTrade(kind, rec);
+}
+function editTrade(kind, id) {
+  if (id) {   // เปิดบิลเก่าจากประวัติมาแก้
+    const r = tradeList(kind).find(x => x.id === id);
+    if (!r || r.void) return;
+    if (draftHasTrade(kind) && tdraft[kind].id !== id && !confirm('ฟอร์มมีข้อมูลที่ยังไม่ได้เซฟ ต้องการทิ้งแล้วเปิดบิลลำดับที่ ' + r.seq + ' มาแก้ไขหรือไม่?')) return;
+    loadTradeDraft(kind, r, false); showTab(kind);
+  } else if (tdraft[kind] && tdraft[kind].locked) { tdraft[kind].locked = false; RENDER[kind](); }
+}
+function voidTrade(kind, id) {
+  const r = tradeList(kind).find(x => x.id === id);
+  if (!r || r.void) return;
+  const reason = prompt('ยกเลิก' + (kind === 'buy' ? 'บิลรับซื้อ' : 'บิลขาย') + 'ลำดับที่ ' + r.seq + ' (' + dayLabel(r.day) + ' · ' + (kind === 'buy' ? buyWho(r) : r.customer) + ' ' + fmt(kind === 'buy' ? r.total : r.net) + ' บาท)\nกรุณาระบุเหตุผล:');
+  if (reason === null) return;
+  r.void = true; r.voidTs = Date.now(); r.voidReason = reason.trim();
+  if (!saveState()) return;
+  RENDER[currentTab](); toast('ยกเลิกบิลลำดับที่ ' + r.seq + ' แล้ว');
+}
+function tradeSheetHtml(kind, r) {
+  const sale = kind === 'sale', rows = r.items.filter(i => i.qty > 0), books = recBooks(r);
+  const sets = {}; SET_SIZES.forEach(n => { sets[n] = recSets(r, n); });
+  const line = (label, v, cls) => '<tr' + (cls ? ' class="' + cls + '"' : '') + '><td class="n">' + label + '</td><td class="n" style="width:42%">' + v + '</td></tr>';
+  return (r.void ? '<div class="voidmark">ยกเลิก</div>' : '') +
+    '<div class="bhead"><div><h1>' + esc(state.settings.bizName) + '</h1><div>' + (sale ? 'ใบขายสลาก' : 'ใบรับซื้อสลาก') + ' · ' + drawLabel(drawOf(r)) + '</div>' +
+    '<div class="small">เวลา ' + fmtTime(r.ts) + ' น.' + (sale ? (r.by ? ' · ผู้ขาย ' + esc(r.by) : '') : ' · ' + BUY_SRC[srcOf(r)] + (r.taker ? ' · ผู้รับซื้อ ' + esc(r.taker) : '')) + '</div></div>' +
+    '<div class="seqbox"><div class="small">ลำดับที่</div><div class="seq">' + esc(r.seq) + '</div><div class="small">' + fmtDate(r.ts) + '</div></div></div>' +
+    '<div class="buycust">' + (sale ? 'ลูกค้า: ' + esc(r.customer) : (srcOf(r) === 'po' ? 'รับของจาก: ' : 'ลูกค้า: ') + esc(buyWho(r))) + '</div>' +
+    '<table><tr><th>รายการ</th><th class="n">จำนวน</th><th class="n">ราคา/ใบ</th><th class="n">ยอด</th></tr>' +
+    rows.map(i => '<tr><td>' + esc(i.name) + ' <span class="small">(' + i.per + ' ใบ)</span></td><td class="n">' + fmt0(i.qty) + '<div class="small">' + fmt0(i.tickets) + ' ใบ</div></td>' +
+      '<td class="n">' + fmt(i.price) + '</td><td class="n">' + fmt(i.sum) + '</td></tr>').join('') +
+    '<tr class="sum"><td>รวม</td><td class="n">' + fmt0(books) + ' เล่ม' + SET_SIZES.filter(n => sets[n]).map(n => '<div class="small">' + setName(n) + ' ' + fmtSets(sets[n]) + '</div>').join('') + '</td><td></td><td class="n">' + fmt(sale ? r.gross : r.total) + '</td></tr></table>' +
+    '<table class="final">' + (sale
+      ? (r.deposit ? line('ยอดขาย', fmt(r.gross)) + line('หักมัดจำ', fmt(r.deposit)) : '') + line('ยอดสุทธิ', fmt(r.net), 'pay') +
+        (r.cash ? line('เงินสด', fmt(r.cash)) : '') + (r.transfer ? line('เงินโอน', fmt(r.transfer)) : '') + (r.owe ? line('ค้างชำระ', fmt(r.owe)) : '')
+      : line(srcOf(r) === 'po' ? 'ยอดรวมที่ต้องจ่าย' : 'ยอดรวมที่จ่ายลูกค้า', fmt(r.total), 'pay') +
+        (r.cash ? line('จ่ายเงินสด', fmt(r.cash)) : '') + (r.transfer ? line('จ่ายเงินโอน', fmt(r.transfer)) : '') + (r.owe ? line('ค้างจ่าย', fmt(r.owe)) : '')) + '</table>' +
+    (r.note ? '<div class="small">หมายเหตุ: ' + esc(r.note) + '</div>' : '') +
+    (r.void ? '<div><b>ยกเลิกเมื่อ:</b> ' + fmtDT(r.voidTs) + ' — ' + esc(r.voidReason || '') + '</div>' : '') +
+    (r.editedTs ? '<div class="small">แก้ไขล่าสุด: ' + fmtDT(r.editedTs) + (r.editedBy ? ' โดย ' + esc(r.editedBy) : '') + '</div>' : '') +
+    '<div class="sign">' + (sale ? '<div>ผู้ขาย</div><div>ผู้ซื้อ</div>' : '<div>ผู้จ่ายเงิน' + (r.taker ? ' (' + esc(r.taker) + ')' : '') + '</div><div>ผู้รับเงิน' + (srcOf(r) === 'po' ? '' : ' (ลูกค้า)') + '</div>') + '</div>';
+}
+
+// ----- ประวัติรับซื้อ / ประวัติขาย -----
+const tfilter = { buy: null, sale: null };
+function filterBarHtml(kind) {
+  const f = tfilter[kind], draws = allDraws();
+  return '<div class="card"><div class="row">' +
+    '<label class="f">วันที่เริ่มต้น<input type="date" class="tfFrom" data-kind="' + kind + '" value="' + esc(f.from) + '"></label>' +
+    '<label class="f">ถึงวันที่<input type="date" class="tfTo" data-kind="' + kind + '" value="' + esc(f.to) + '"></label>' +
+    '<label class="f">งวด<select class="tfDraw" data-kind="' + kind + '"><option value="">ทุกงวด</option>' + draws.map(d => '<option value="' + d + '"' + (d === f.draw ? ' selected' : '') + '>' + drawLabel(d) + '</option>').join('') + '</select></label>' +
+    '<button class="btn" data-action="tf-range" data-kind="' + kind + '" data-r="today">วันนี้</button>' +
+    '<button class="btn" data-action="tf-range" data-kind="' + kind + '" data-r="draw">ทั้งงวดนี้</button>' +
+    '<label class="f" style="flex:1;min-width:160px">ค้นหาชื่อลูกค้า<input type="text" class="tfQ" data-kind="' + kind + '" value="' + esc(f.q) + '"></label>' +
+    (kind === 'buy' ? '<label class="f">แบบการซื้อ<select class="tfSrc" data-kind="buy"><option value="">ทั้งหมด</option>' +
+      Object.keys(BUY_SRC).map(k => '<option value="' + k + '"' + (f.src === k ? ' selected' : '') + '>' + BUY_SRC[k] + '</option>').join('') + '</select></label>' : '') +
+    '<label class="f" style="flex-direction:row;align-items:center;gap:6px"><input type="checkbox" class="tfOwe" data-kind="' + kind + '"' + (f.owe ? ' checked' : '') + '> ' + (kind === 'sale' ? 'เฉพาะค้างชำระ' : 'เฉพาะค้างจ่าย') + '</label>' +
+    '</div></div><div id="' + kind + 'HistBody"></div>';
+}
+function filteredTrade(kind) {
+  const f = tfilter[kind], q = f.q.trim().toLowerCase();
+  return tradeList(kind).filter(r => (!f.from || r.day >= f.from) && (!f.to || r.day <= f.to) && (!f.draw || drawOf(r) === f.draw) &&
+    (!q || String(kind === 'buy' ? buyWho(r) + ' ' + (r.taker || '') : r.customer).toLowerCase().includes(q)) && (!f.owe || (!r.void && r.owe > 0)) &&
+    (!f.src || srcOf(r) === f.src))
+    .sort((a, b) => b.ts - a.ts);
+}
+function histInit(kind) { if (!tfilter[kind]) { const t = dayKey(Date.now()); tfilter[kind] = { from: t, to: t, draw: '', q: '', owe: false, src: '' }; } }
+function tradeActions(kind, r) {
+  return '<td class="c keep" style="white-space:nowrap"><button class="btn small" data-action="trade-view" data-kind="' + kind + '" data-id="' + esc(r.id) + '">ดู / พิมพ์</button> ' +
+    (r.void ? '<span class="tag void">ยกเลิก</span>' : '<button class="btn small" data-action="trade-edit" data-kind="' + kind + '" data-id="' + esc(r.id) + '">แก้ไข</button> <button class="btn small danger" data-action="trade-void" data-kind="' + kind + '" data-id="' + esc(r.id) + '">ยกเลิก</button>') + '</td>';
+}
+function setsStatHtml(live) {
+  return SET_SIZES.map(n => { const v = live.reduce((a, r) => a + recSets(r, n), 0); return v ? '<div class="stat"><div class="k">' + setName(n) + '</div><div class="v" style="font-size:19px">' + fmtSets(v) + '</div></div>' : ''; }).join('');
+}
+RENDER.buyhist = function () { histInit('buy'); $('#tab-buyhist').innerHTML = '<h2>ประวัติรับซื้อ</h2>' + filterBarHtml('buy'); renderBuyHist(); };
+function renderBuyHist() {
+  const list = filteredTrade('buy'), live = list.filter(r => !r.void);
+  const S = f => round2(live.reduce((a, r) => a + (r[f] || 0), 0)), books = live.reduce((a, r) => a + recBooks(r), 0);
+  const bySrc = k => live.filter(r => srcOf(r) === k);
+  const srcStat = k => { const l = bySrc(k); return '<div class="stat"><div class="k">' + BUY_SRC[k] + ' (' + l.length + ' บิล · ' + fmt0(l.reduce((a, r) => a + recBooks(r), 0)) + ' เล่ม)</div><div class="v">' + fmt(round2(l.reduce((a, r) => a + r.total, 0))) + '</div></div>'; };
+  $('#buyHistBody').innerHTML =
+    '<div class="stats"><div class="stat"><div class="k">จำนวนบิล' + (list.length > live.length ? ' (ยกเลิก ' + (list.length - live.length) + ')' : '') + '</div><div class="v">' + live.length + '</div></div>' +
+    '<div class="stat"><div class="k">รับเข้า (นับเป็นเล่ม)</div><div class="v">' + fmt0(books) + '</div></div>' + setsStatHtml(live) +
+    srcStat('shop') + srcStat('po') +
+    '<div class="stat pay"><div class="k">ยอดรับซื้อรวม</div><div class="v">' + fmt(S('total')) + '</div></div>' +
+    '<div class="stat"><div class="k">จ่ายเงินสด</div><div class="v">' + fmt(S('cash')) + '</div></div>' +
+    '<div class="stat"><div class="k">จ่ายเงินโอน</div><div class="v">' + fmt(S('transfer')) + '</div></div>' +
+    '<div class="stat' + (S('owe') ? ' bad' : '') + '"><div class="k">ค้างจ่าย</div><div class="v">' + fmt(S('owe')) + '</div></div></div>' +
+    '<div class="card"><div class="scroll"><table><tr><th class="c">ลำดับ</th><th>วันที่ เวลา</th><th>แบบ</th><th>รับจาก</th><th>ผู้รับซื้อ</th><th>รายการ</th><th class="n">เล่ม</th><th class="n">ยอด</th><th class="n">สด</th><th class="n">โอน</th><th class="n">ค้าง</th><th></th></tr>' +
+    (list.map(r => '<tr class="' + (r.void ? 'void' : '') + '"><td class="c"><b>' + esc(r.seq) + '</b></td><td>' + fmtDT(r.ts) + '</td>' +
+      '<td class="keep"><span class="tag ' + (srcOf(r) === 'po' ? 'gold' : 'ok') + '">' + (srcOf(r) === 'po' ? 'ปณ/ต่างจังหวัด' : 'หน้าร้าน') + '</span></td>' +
+      '<td>' + esc(buyWho(r)) + (r.note ? '<div class="hint">' + esc(r.note) + '</div>' : '') + '</td><td>' + esc(r.taker || '') + '</td>' +
+      '<td>' + esc(itemsText(r.items)) + (r.custom ? ' <span class="tag gold">ราคาพิเศษ</span>' : '') + '</td><td class="n">' + fmt0(recBooks(r)) + '</td><td class="n"><b>' + fmt(r.total) + '</b></td>' +
+      '<td class="n">' + (r.cash ? fmt(r.cash) : '') + '</td><td class="n">' + (r.transfer ? fmt(r.transfer) : '') + '</td>' +
+      '<td class="n keep' + (r.owe && !r.void ? ' badv' : '') + '">' + (r.owe ? fmt(r.owe) : '') + '</td>' + tradeActions('buy', r) + '</tr>').join('') ||
+      '<tr><td colspan="12" class="c hint">ไม่มีบิลรับซื้อในช่วงนี้</td></tr>') +
+    '<tr class="sum"><td colspan="6" class="n">รวม ' + live.length + ' บิล (ไม่นับที่ยกเลิก)</td><td class="n">' + fmt0(books) + '</td><td class="n">' + fmt(S('total')) + '</td>' +
+    '<td class="n">' + fmt(S('cash')) + '</td><td class="n">' + fmt(S('transfer')) + '</td><td class="n">' + fmt(S('owe')) + '</td><td></td></tr></table></div></div>';
+}
+RENDER.salehist = function () { histInit('sale'); $('#tab-salehist').innerHTML = '<h2>ประวัติขาย</h2>' + filterBarHtml('sale'); renderSaleHist(); };
+function renderSaleHist() {
+  const list = filteredTrade('sale'), live = list.filter(r => !r.void);
+  const S = f => round2(live.reduce((a, r) => a + (r[f] || 0), 0)), books = live.reduce((a, r) => a + recBooks(r), 0);
+  $('#saleHistBody').innerHTML =
+    '<div class="stats"><div class="stat"><div class="k">จำนวนบิล' + (list.length > live.length ? ' (ยกเลิก ' + (list.length - live.length) + ')' : '') + '</div><div class="v">' + live.length + '</div></div>' +
+    '<div class="stat"><div class="k">ขายออก (นับเป็นเล่ม)</div><div class="v">' + fmt0(books) + '</div></div>' + setsStatHtml(live) +
+    '<div class="stat"><div class="k">ยอดขาย</div><div class="v">' + fmt(S('gross')) + '</div></div>' +
+    '<div class="stat"><div class="k">หักมัดจำ</div><div class="v">' + fmt(S('deposit')) + '</div></div>' +
+    '<div class="stat pay"><div class="k">ยอดสุทธิ</div><div class="v">' + fmt(S('net')) + '</div></div>' +
+    '<div class="stat"><div class="k">เงินสด</div><div class="v">' + fmt(S('cash')) + '</div></div>' +
+    '<div class="stat"><div class="k">เงินโอน</div><div class="v">' + fmt(S('transfer')) + '</div></div>' +
+    '<div class="stat' + (S('owe') ? ' bad' : '') + '"><div class="k">ค้างชำระ</div><div class="v">' + fmt(S('owe')) + '</div></div></div>' +
+    '<div class="card"><div class="scroll"><table><tr><th class="c">ลำดับ</th><th>วันที่ เวลา</th><th>ลูกค้า</th><th>รายการ</th><th class="n">เล่ม</th><th class="n">ยอดขาย</th><th class="n">มัดจำ</th><th class="n">สุทธิ</th><th class="n">สด</th><th class="n">โอน</th><th class="n">ค้าง</th><th></th></tr>' +
+    (list.map(r => '<tr class="' + (r.void ? 'void' : '') + '"><td class="c"><b>' + esc(r.seq) + '</b></td><td>' + fmtDT(r.ts) + '</td><td>' + esc(r.customer) + (r.note ? '<div class="hint">' + esc(r.note) + '</div>' : '') + '</td>' +
+      '<td>' + esc(itemsText(r.items)) + (r.custom ? ' <span class="tag gold">ราคาพิเศษ</span>' : '') + '</td><td class="n">' + fmt0(recBooks(r)) + '</td>' +
+      '<td class="n">' + fmt(r.gross) + '</td><td class="n">' + (r.deposit ? fmt(r.deposit) : '') + '</td><td class="n"><b>' + fmt(r.net) + '</b></td>' +
+      '<td class="n">' + (r.cash ? fmt(r.cash) : '') + '</td><td class="n">' + (r.transfer ? fmt(r.transfer) : '') + '</td>' +
+      '<td class="n keep' + (r.owe && !r.void ? ' badv' : '') + '">' + (r.owe ? fmt(r.owe) : '') + '</td>' + tradeActions('sale', r) + '</tr>').join('') ||
+      '<tr><td colspan="12" class="c hint">ไม่มีบิลขายในช่วงนี้</td></tr>') +
+    '<tr class="sum"><td colspan="4" class="n">รวม ' + live.length + ' บิล (ไม่นับที่ยกเลิก)</td><td class="n">' + fmt0(books) + '</td><td class="n">' + fmt(S('gross')) + '</td><td class="n">' + fmt(S('deposit')) + '</td>' +
+    '<td class="n">' + fmt(S('net')) + '</td><td class="n">' + fmt(S('cash')) + '</td><td class="n">' + fmt(S('transfer')) + '</td><td class="n">' + fmt(S('owe')) + '</td><td></td></tr></table></div></div>';
+}
+function allDraws() {
+  const set = new Set([currentDraw()]);
+  state.buys.forEach(r => set.add(drawOf(r))); state.sales.forEach(r => set.add(drawOf(r)));
+  return Array.from(set).sort().reverse();
+}
+
+// ----- ปิดยอดประจำวัน + สต๊อกงวด (รับเข้า − ขายออก) -----
+let closeDay = null, stockDraw = null;
+function closeData(day) {
+  const sales = state.sales.filter(s => !s.void && s.day === day), buys = state.buys.filter(b => !b.void && b.day === day);
+  const S = (a, f) => round2(a.reduce((x, r) => x + (r[f] || 0), 0));
+  return { n: sales.length, gross: S(sales, 'gross'), dep: S(sales, 'deposit'), net: S(sales, 'net'), cash: S(sales, 'cash'), tr: S(sales, 'transfer'), owe: S(sales, 'owe'),
+    books: sales.reduce((a, s) => a + recBooks(s), 0), buyN: buys.length, buyTotal: S(buys, 'total'),
+    buySrc: Object.keys(BUY_SRC).map(k => { const l = buys.filter(b => srcOf(b) === k); return { k, n: l.length, total: S(l, 'total'), cash: S(l, 'cash'), tr: S(l, 'transfer'), owe: S(l, 'owe') }; }) };
+}
+function buyPayHtml(c) {   // สรุปการจ่ายรับซื้อของวัน แยกหน้าร้าน / ปณ
+  if (!c.buyN) return '';
+  const all = k => round2(c.buySrc.reduce((a, s) => a + s[k], 0));
+  return '<h3 style="margin-top:14px">จ่ายรับซื้อวันนี้</h3><div class="scroll"><table><tr><th>แบบ</th><th class="n">บิล</th><th class="n">ยอด</th><th class="n">จ่ายสด</th><th class="n">จ่ายโอน</th><th class="n">ค้างจ่าย</th></tr>' +
+    c.buySrc.map(s => '<tr><td>' + BUY_SRC[s.k] + '</td><td class="n">' + s.n + '</td><td class="n">' + fmt(s.total) + '</td><td class="n">' + fmt(s.cash) + '</td><td class="n">' + fmt(s.tr) + '</td><td class="n">' + fmt(s.owe) + '</td></tr>').join('') +
+    '<tr class="sum"><td>รวม</td><td class="n">' + c.buyN + '</td><td class="n">' + fmt(c.buyTotal) + '</td><td class="n">' + fmt(all('cash')) + '</td><td class="n">' + fmt(all('tr')) + '</td><td class="n">' + fmt(all('owe')) + '</td></tr></table></div>' +
+    '<p class="hint">ตารางตรวจเงินด้านบนนับเฉพาะเงินจากการขาย ยังไม่ได้หักเงินที่จ่ายรับซื้อ</p>';
+}
+function stockData(draw) {
+  const rb = state.buys.filter(b => !b.void && drawOf(b) === draw), rs = state.sales.filter(s => !s.void && drawOf(s) === draw);
+  const q = (list, k) => list.reduce((a, r) => a + recQty(r, k), 0);
+  const detail = list => ['box', 'pack', 'book'].map(k => q(list, k) ? TITEM[k].name + ' ' + fmt0(q(list, k)) : '').filter(Boolean).join(' · ') || '–';
+  const rows = [{ key: 'books', name: 'สลากเดี่ยว (กล่อง · ก้อน · เล่ม)', unit: 'เล่ม', in: rb.reduce((a, r) => a + recBooks(r), 0), out: rs.reduce((a, r) => a + recBooks(r), 0),
+    note: Object.keys(BUY_SRC).map(k => { const l = rb.filter(r => srcOf(r) === k); return l.length ? 'รับ' + (k === 'po' ? 'จาก ปณ/ต่างจังหวัด' : 'หน้าร้าน') + ': ' + detail(l) : ''; }).filter(Boolean).join('<br>') +
+      (rb.length ? '<br>' : 'รับ: –<br>') + 'ขาย: ' + detail(rs) }];
+  SET_SIZES.forEach(n => {
+    const i = rb.reduce((a, r) => a + recSets(r, n), 0), o = rs.reduce((a, r) => a + recSets(r, n), 0);
+    if (i || o) rows.push({ key: 'set' + n, name: setName(n), unit: 'ชุด', set: true, in: i, out: o, note: '1 ก้อน = 100 ชุด · 1 แถว = 10 ชุด' });
+  });
+  const S = (a, f) => round2(a.reduce((x, r) => x + (r[f] || 0), 0));
+  return { rows, nb: rb.length, ns: rs.length, cost: S(rb, 'total'), gross: S(rs, 'gross'), net: S(rs, 'net'), owe: S(rs, 'owe') };
+}
+const stockFmt = (row, v) => (row.set ? fmtSets(v) + ' <span class="hint">(' + fmt0(v) + ' ชุด)</span>' : fmt0(v) + ' เล่ม');
+RENDER.stock = function () {
+  if (!closeDay) closeDay = dayKey(Date.now());
+  if (!stockDraw || !allDraws().includes(stockDraw)) stockDraw = currentDraw();
+  const c = closeData(closeDay), cs = state.trclose['day:' + closeDay] || {}, st = stockData(stockDraw), ss = state.trclose['draw:' + stockDraw] || {};
+  const cnt = ss.counts || {};
+  const diffCell = (id, expect, val) => '<td class="n" id="' + id + '" data-expect="' + expect + '"></td>';
+  $('#tab-stock').innerHTML =
+    '<h2>ปิดยอด / สต๊อก</h2>' + cloudNoteHtml() +
+    '<div class="card"><h3>ปิดยอดเงินประจำวัน</h3><div class="row" style="margin-bottom:10px">' +
+    '<label class="f">วันที่<input type="date" id="closeDay" value="' + closeDay + '"></label>' +
+    '<button class="btn" data-action="close-print">พิมพ์ใบปิดยอด</button></div>' +
+    '<div class="stats"><div class="stat"><div class="k">บิลขาย</div><div class="v">' + c.n + '</div></div>' +
+    '<div class="stat"><div class="k">ขายออก (เล่ม)</div><div class="v">' + fmt0(c.books) + '</div></div>' +
+    '<div class="stat"><div class="k">ยอดขาย</div><div class="v">' + fmt(c.gross) + '</div></div>' +
+    '<div class="stat"><div class="k">หักมัดจำ</div><div class="v">' + fmt(c.dep) + '</div></div>' +
+    '<div class="stat pay"><div class="k">ยอดสุทธิ</div><div class="v">' + fmt(c.net) + '</div></div>' +
+    '<div class="stat' + (c.owe ? ' bad' : '') + '"><div class="k">ค้างชำระ</div><div class="v">' + fmt(c.owe) + '</div></div></div>' +
+    '<div class="scroll"><table><tr><th>รายการ</th><th class="n">ตามบิล</th><th class="n">นับ / ตรวจได้จริง</th><th class="n">ส่วนต่าง</th></tr>' +
+    '<tr><td>เงินสดรับจากการขาย</td><td class="n">' + fmt(c.cash) + '</td><td class="n"><input type="number" class="money ccnt" id="closeCash" step="1" inputmode="decimal" value="' + (cs.cash != null ? cs.cash : '') + '"></td>' + diffCell('diff-cash', c.cash) + '</tr>' +
+    '<tr><td>เงินโอนเข้าบัญชี (ดูจากแอปธนาคาร)</td><td class="n">' + fmt(c.tr) + '</td><td class="n"><input type="number" class="money ccnt" id="closeTr" step="1" inputmode="decimal" value="' + (cs.tr != null ? cs.tr : '') + '"></td>' + diffCell('diff-tr', c.tr) + '</tr>' +
+    '<tr class="sum"><td>รวมรับเงิน (สด + โอน)</td><td class="n">' + fmt(round2(c.cash + c.tr)) + '</td><td class="n" id="closeSum"></td>' + diffCell('diff-sum', round2(c.cash + c.tr)) + '</tr></table></div>' +
+    buyPayHtml(c) +
+    '<div class="row" style="justify-content:space-between;align-items:center;margin-top:8px"><span class="hint">' + cutStatusHtml(c, cs) + '</span>' +
+    '<button class="btn primary" data-action="close-save">' + (cs.snap ? 'ตัดยอดใหม่อีกครั้ง' : 'เซฟ / ตัดยอดรายวัน') + '</button></div></div>' +
+    '<div class="card"><h3>สต๊อกงวด (รับเข้า − ขายออก)</h3><div class="row" style="margin-bottom:10px">' +
+    '<label class="f">งวด<select id="stockDraw">' + allDraws().map(d => '<option value="' + d + '"' + (d === stockDraw ? ' selected' : '') + '>' + drawLabel(d) + (d === currentDraw() ? ' (กำลังขาย)' : '') + '</option>').join('') + '</select></label></div>' +
+    '<div class="scroll"><table><tr><th>สินค้า</th><th class="n">รับเข้า</th><th class="n">ขายออก</th><th class="n">ควรเหลือ</th><th class="n">นับได้จริง</th><th class="n">ส่วนต่าง</th></tr>' +
+    st.rows.map(r => '<tr><td><b>' + r.name + '</b><div class="hint">' + r.note + '</div></td><td class="n">' + stockFmt(r, r.in) + '</td><td class="n">' + stockFmt(r, r.out) + '</td>' +
+      '<td class="n"><b>' + stockFmt(r, r.in - r.out) + '</b></td>' +
+      '<td class="n"><input type="number" class="money scnt" data-key="' + r.key + '" step="1" inputmode="numeric" placeholder="' + r.unit + '" value="' + (cnt[r.key] != null ? cnt[r.key] : '') + '"></td>' +
+      '<td class="n" id="sdiff-' + r.key + '" data-expect="' + (r.in - r.out) + '" data-set="' + (r.set ? 1 : '') + '"></td></tr>').join('') + '</table></div>' +
+    '<p class="hint">สลากเดี่ยวนับเป็นเล่ม (กล่อง = 3 เล่ม, ก้อน = 2 เล่ม) · ชุดนับเป็นจำนวนชุด · รับเข้ามาจากบิลรับซื้อของงวดนี้</p>' +
+    '<div class="stats" style="margin-top:10px"><div class="stat"><div class="k">ทุนรับเข้า (' + st.nb + ' บิล)</div><div class="v">' + fmt(st.cost) + '</div></div>' +
+    '<div class="stat"><div class="k">ยอดขาย (' + st.ns + ' บิล)</div><div class="v">' + fmt(st.gross) + '</div></div>' +
+    '<div class="stat' + (st.owe ? ' bad' : '') + '"><div class="k">ค้างชำระทั้งงวด</div><div class="v">' + fmt(st.owe) + '</div></div></div>' +
+    '<div class="row" style="justify-content:space-between;align-items:center"><span class="hint">' + (ss.ts ? 'บันทึกนับสต๊อกล่าสุด ' + fmtDT(ss.ts) + (ss.by ? ' โดย ' + esc(ss.by) : '') : '') + '</span>' +
+    '<button class="btn primary" data-action="stock-save">บันทึกการนับสต๊อก</button></div></div>' +
+    '<div class="card"><h3>งวดที่กำลังขาย</h3><div class="row">' +
+    '<label class="f">วันออกรางวัล<input type="date" id="drawSet" value="' + esc(state.trconf.draw || '') + '"></label>' +
+    '<button class="btn" data-action="trdraw-save">ตั้งงวดนี้</button><button class="btn" data-action="trdraw-auto">ให้ระบบเลือกเอง</button></div>' +
+    '<p class="hint">ตอนนี้: <b>' + drawLabel(currentDraw()) + '</b> ' + (state.trconf.draw && state.trconf.draw >= dayKey(Date.now()) ? '(ตั้งเอง)' : '(อัตโนมัติ: วันที่ 2–16 = งวดวันที่ 16, วันที่ 17 ขึ้นไป = งวดวันที่ 1 เดือนถัดไป)') +
+    ' — ใช้ตั้งเองเมื่องวดเลื่อน เช่น 17 ม.ค. หรือ 2 พ.ค. บิลใหม่ทั้งรับซื้อและขายจะเข้างวดนี้</p></div>';
+  updateCloseDiffs();
+};
+function updateCloseDiffs() {
+  const put = (el, v, set) => {
+    if (!el) return;
+    if (v == null) { el.textContent = ''; el.className = 'n'; return; }
+    el.innerHTML = v === 0 ? 'ตรง ✓' : (v > 0 ? '+' : '') + (set ? fmtSets(v) : el.id.startsWith('sdiff') ? fmt0(v) : fmt(v)) + (v > 0 ? ' (เกิน)' : ' (ขาด)');
+    el.className = 'n ' + (v === 0 ? 'okv' : 'badv');
+  };
+  const val = id => { const el = $('#' + id); return el && el.value !== '' ? num(el.value) : null; };
+  const cash = val('closeCash'), tr = val('closeTr');
+  [['diff-cash', cash], ['diff-tr', tr]].forEach(([id, v]) => { const el = $('#' + id); if (el) put(el, v == null ? null : round2(v - num(el.dataset.expect))); });
+  const sumEl = $('#closeSum'), both = cash != null || tr != null ? round2((cash || 0) + (tr || 0)) : null;
+  if (sumEl) sumEl.textContent = both == null ? '' : fmt(both);
+  const ds = $('#diff-sum'); if (ds) put(ds, both == null ? null : round2(both - num(ds.dataset.expect)));
+  $$('#tab-stock input.scnt').forEach(i => { const el = $('#sdiff-' + i.dataset.key); put(el, i.value === '' ? null : Math.round(num(i.value)) - num(el.dataset.expect), !!el.dataset.set); });
+}
+// ตัดยอดรายวัน: เก็บยอดตามบิล ณ เวลาตัด + เงินที่นับได้ ลงฐานข้อมูลกลาง (บิลยังอยู่ครบ วันถัดไปเริ่มนับยอดใหม่เอง)
+const SNAP_KEYS = ['n', 'books', 'gross', 'dep', 'net', 'cash', 'tr', 'owe', 'buyN', 'buyTotal'];
+function cloudSavedText() {
+  if (!cloud.code) return '<span class="badv">⚠️ เครื่องนี้ยังไม่ได้เชื่อมฐานข้อมูลกลาง ข้อมูลอยู่ในเครื่องนี้เครื่องเดียว</span>';
+  return cloud.err ? '<span class="badv">⚠️ ยังส่งขึ้นฐานข้อมูลไม่ได้ (' + esc(cloud.err) + ') ระบบจะส่งให้เองเมื่อเน็ตกลับมา</span>'
+    : pendingCount() ? '☁️ กำลังส่งขึ้นฐานข้อมูลกลาง…' : '☁️ เก็บในฐานข้อมูลกลางแล้ว';
+}
+function cutStatusHtml(c, cs) {
+  if (!cs.snap) return cs.ts ? 'บันทึกเงินที่นับได้ล่าสุด ' + fmtDT(cs.ts) + ' (ยังไม่ได้ตัดยอด)' : 'ยังไม่ได้ตัดยอดของวันนี้';
+  const changed = SNAP_KEYS.some(k => round2(cs.snap[k] || 0) !== round2(c[k] || 0));
+  return '✂️ ตัดยอดแล้ว ' + fmtDT(cs.ts) + (cs.by ? ' โดย ' + esc(cs.by) : '') + ' · ' + cloudSavedText() +
+    (changed ? '<br><span class="badv">มีบิลเพิ่ม/แก้ไขหลังตัดยอด (ตอนตัด: ' + cs.snap.n + ' บิล สุทธิ ' + fmt(cs.snap.net) + ') — กด "ตัดยอดใหม่อีกครั้ง"</span>' : '');
+}
+function saveClose() {
+  const g = id => ($('#' + id).value === '' ? null : round2(num($('#' + id).value)));
+  const c = closeData(closeDay), snap = {};
+  SNAP_KEYS.forEach(k => { snap[k] = c[k]; });
+  if (!confirm('ตัดยอดวันที่ ' + dayLabel(closeDay) + '\nขาย ' + c.n + ' บิล · ยอดสุทธิ ' + fmt(c.net) + ' · เงินสด ' + fmt(c.cash) + ' · โอน ' + fmt(c.tr) +
+    (c.buyN ? '\nรับซื้อ ' + c.buyN + ' บิล · ' + fmt(c.buyTotal) : '') + '\n\nยอดนี้จะถูกเก็บในฐานข้อมูลกลาง บิลทั้งหมดยังอยู่ครบ')) return;
+  state.trclose['day:' + closeDay] = { cash: g('closeCash'), tr: g('closeTr'), snap, ts: Date.now(), by: userLabel() };
+  if (saveState()) { RENDER.stock(); toast('ตัดยอดวันที่ ' + dayLabel(closeDay) + ' แล้ว'); }
+}
+const cloudNoteHtml = () => (cloud.code ? '' : '<div class="banner edit">⚠️ เครื่องนี้ยังไม่ได้เชื่อมฐานข้อมูลกลาง — บิลจะเก็บไว้ในเครื่องนี้เท่านั้น ให้ผู้ดูแลเชื่อมที่แท็บ "ตั้งค่า" หรือเข้าสู่ระบบด้วย LINE</div>');
+function saveStockCount() {
+  const counts = {};
+  $$('#tab-stock input.scnt').forEach(i => { if (i.value !== '') counts[i.dataset.key] = Math.round(num(i.value)); });
+  state.trclose['draw:' + stockDraw] = { counts, ts: Date.now(), by: userLabel() };
+  if (saveState()) { RENDER.stock(); toast('บันทึกการนับสต๊อก' + drawLabel(stockDraw) + 'แล้ว'); }
+}
+function printClose() {
+  const c = closeData(closeDay), cs = state.trclose['day:' + closeDay] || {}, st = stockData(stockDraw);
+  const d = (a, b) => (a == null ? '' : fmt(round2(a - b)));
+  openSheet('<h1>' + esc(state.settings.bizName) + '</h1><div class="sub">ใบปิดยอดขาย ' + dayLabel(closeDay) + '</div>' +
+    '<div class="meta one"><div><b>พิมพ์เมื่อ:</b> ' + fmtDT(Date.now()) + ' · ' + esc(userLabel()) + '</div></div>' +
+    '<h3>ยอดขาย</h3><table>' +
+    '<tr><td>บิลขาย</td><td class="n">' + c.n + ' บิล · ' + fmt0(c.books) + ' เล่ม</td></tr>' +
+    '<tr><td>ยอดขาย</td><td class="n">' + fmt(c.gross) + '</td></tr><tr><td>หักมัดจำ</td><td class="n">' + fmt(c.dep) + '</td></tr>' +
+    '<tr class="sum"><td>ยอดสุทธิ</td><td class="n">' + fmt(c.net) + '</td></tr><tr><td>ค้างชำระ</td><td class="n">' + fmt(c.owe) + '</td></tr></table>' +
+    '<h3>ตรวจเงิน</h3><table><tr><th></th><th class="n">ตามบิล</th><th class="n">นับได้</th><th class="n">ต่าง</th></tr>' +
+    '<tr><td>เงินสด</td><td class="n">' + fmt(c.cash) + '</td><td class="n">' + (cs.cash != null ? fmt(cs.cash) : '') + '</td><td class="n">' + d(cs.cash, c.cash) + '</td></tr>' +
+    '<tr><td>เงินโอน</td><td class="n">' + fmt(c.tr) + '</td><td class="n">' + (cs.tr != null ? fmt(cs.tr) : '') + '</td><td class="n">' + d(cs.tr, c.tr) + '</td></tr></table>' +
+    (c.buyN ? '<h3>จ่ายรับซื้อ</h3><table><tr><th></th><th class="n">ยอด</th><th class="n">สด</th><th class="n">โอน</th></tr>' +
+      c.buySrc.filter(s => s.n).map(s => '<tr><td>' + (s.k === 'po' ? 'ปณ/ต่างจังหวัด' : 'หน้าร้าน') + ' (' + s.n + ')</td><td class="n">' + fmt(s.total) + '</td><td class="n">' + fmt(s.cash) + '</td><td class="n">' + fmt(s.tr) + '</td></tr>').join('') + '</table>' : '') +
+    '<h3>สต๊อก' + drawLabel(stockDraw) + '</h3><table><tr><th>สินค้า</th><th class="n">รับ</th><th class="n">ขาย</th><th class="n">เหลือ</th></tr>' +
+    st.rows.map(r => '<tr><td>' + r.name + '</td><td class="n">' + (r.set ? fmtSets(r.in) : fmt0(r.in)) + '</td><td class="n">' + (r.set ? fmtSets(r.out) : fmt0(r.out)) + '</td><td class="n">' + (r.set ? fmtSets(r.in - r.out) : fmt0(r.in - r.out) + ' เล่ม') + '</td></tr>').join('') + '</table>' +
+    '<div class="sign"><div>ผู้ปิดยอด</div><div>ผู้ตรวจสอบ</div></div>');
+}
+
+// ----- รายชื่อลูกค้า (คนนำมาขาย / ลูกค้าที่ซื้อ) -----
+let custType = 'seller', custEdit = null;
+function custSegHtml(t) {
+  return '<h2>รายชื่อลูกค้า</h2><div class="seg" style="margin-bottom:12px">' +
+    '<button class="btn' + (t === 'seller' ? ' primary' : '') + '" data-action="cust-type" data-t="seller">คนนำมาขายให้ร้าน (' + activeCust('seller').length + ')</button>' +
+    '<button class="btn' + (t === 'buyer' ? ' primary' : '') + '" data-action="cust-type" data-t="buyer">ลูกค้าที่ซื้อ (' + activeCust('buyer').length + ')</button>' +
+    '<button class="btn' + (t === 'po' ? ' primary' : '') + '" data-action="cust-type" data-t="po">แหล่ง ปณ (' + poList().length + ')</button></div>';
+}
+function renderPoList() {   // รายการ ปณ ที่ร้านรับของ (ใช้ในรับซื้อแบบ "ของจาก ปณ")
+  const stat = new Map();
+  state.buys.forEach(r => { if (r.void || srcOf(r) !== 'po') return; const x = stat.get(r.poSrc) || { n: 0, total: 0, books: 0 }; x.n++; x.total += r.total; x.books += recBooks(r); stat.set(r.poSrc, x); });
+  const row = (name, fixed) => { const x = stat.get(name) || { n: 0, total: 0, books: 0 };
+    return '<tr><td><b>' + esc(name) + '</b></td><td class="n">' + x.n + '</td><td class="n">' + fmt0(x.books) + '</td><td class="n">' + fmt(x.total) + '</td>' +
+      '<td class="c">' + (fixed ? '<span class="hint">ติดตั้งไว้ถาวร</span>' : '<button class="btn small danger" data-action="po-del" data-name="' + esc(name) + '">ลบ</button>') + '</td></tr>'; };
+  $('#tab-sellers').innerHTML = custSegHtml('po') +
+    '<div class="card"><h3>เพิ่มแหล่ง ปณ</h3><div class="row">' +
+    '<label class="f" style="flex:1;min-width:220px">ชื่อ ปณ<input type="text" id="poName" maxlength="60" autocomplete="off" placeholder="เช่น ปณ ชนบท (น้องหลิน)"></label>' +
+    '<button class="btn primary" data-action="po-add">+ เพิ่ม</button></div></div>' +
+    '<div class="card"><div class="scroll"><table><tr><th>แหล่ง</th><th class="n">รับของ (ครั้ง)</th><th class="n">เล่ม</th><th class="n">ยอดรวม</th><th></th></tr>' +
+    poList().map(n => row(n, false)).join('') + FAR_SRC.map(n => row(n, true)).join('') + '</table></div>' +
+    '<p class="hint">"รับจากต่างจังหวัด / ต่างอำเภอ" มีให้เลือกเสมอ และใส่ชื่อคนหรือที่มาได้ตอนรับซื้อ · ลบแหล่งแล้ว บิลเก่ายังอยู่ตามเดิม</p></div>';
+}
+RENDER.sellers = function () {
+  if (custType === 'po') { renderPoList(); return; }
+  const t = custType, stat = new Map();
+  (t === 'seller' ? state.buys : state.sales).forEach(r => {
+    if (r.void) return;
+    const id = t === 'seller' ? r.sellerId : (r.buyerId || (activeCust('buyer').find(b => sameName(b.name, r.customer)) || {}).id);
+    if (!id) return;
+    const x = stat.get(id) || { n: 0, total: 0, last: 0 }; x.n++; x.total += (t === 'seller' ? r.total : r.net); x.last = Math.max(x.last, r.ts); stat.set(id, x);
+  });
+  const list = activeCust(t);
+  $('#tab-sellers').innerHTML = custSegHtml(t) +
+    '<div class="card"><h3>เพิ่ม' + (t === 'seller' ? 'คนนำมาขาย' : 'ลูกค้าที่ซื้อ') + '</h3><div class="row">' +
+    '<label class="f" style="flex:2;min-width:180px">ชื่อ<input type="text" id="slName" maxlength="60" autocomplete="off"></label>' +
+    '<label class="f" style="flex:1;min-width:140px">เบอร์โทร<input type="tel" id="slPhone" maxlength="20" inputmode="tel" autocomplete="off"></label>' +
+    '<label class="f" style="flex:2;min-width:160px">หมายเหตุ<input type="text" id="slNote" maxlength="100" autocomplete="off"></label>' +
+    '<button class="btn primary" data-action="cust-add">+ เพิ่ม</button></div>' +
+    (t === 'buyer' ? '<p class="hint">ชื่อที่พิมพ์ในหน้าขายจะถูกเพิ่มเข้ารายชื่อนี้ให้เองตอนเซฟบิล</p>' : '') + '</div>' +
+    '<div class="card"><div class="scroll"><table><tr><th>ชื่อ</th><th>เบอร์โทร</th><th>หมายเหตุ</th><th class="n">' + (t === 'seller' ? 'ขายให้ร้าน' : 'ซื้อ') + ' (ครั้ง)</th><th class="n">ยอดรวม</th><th>ล่าสุด</th><th></th></tr>' +
+    (list.map(s => {
+      const x = stat.get(s.id) || { n: 0, total: 0, last: 0 };
+      const tail = '<td class="n">' + x.n + '</td><td class="n">' + fmt(x.total) + '</td><td>' + (x.last ? fmtDate(x.last) : '–') + '</td>';
+      if (custEdit === s.id) return '<tr data-id="' + esc(s.id) + '"><td><input type="text" class="seName" value="' + esc(s.name) + '" maxlength="60" style="width:100%"></td>' +
+        '<td><input type="tel" class="sePhone" value="' + esc(s.phone || '') + '" maxlength="20" style="width:100%"></td>' +
+        '<td><input type="text" class="seNote" value="' + esc(s.note || '') + '" maxlength="100" style="width:100%"></td>' + tail +
+        '<td class="c" style="white-space:nowrap"><button class="btn small primary" data-action="cust-save">บันทึก</button> <button class="btn small" data-action="cust-cancel">ยกเลิก</button></td></tr>';
+      return '<tr><td><b>' + esc(s.name) + '</b></td><td>' + esc(s.phone || '–') + '</td><td>' + esc(s.note || '') + '</td>' + tail +
+        '<td class="c" style="white-space:nowrap"><button class="btn small primary" data-action="cust-trade" data-id="' + esc(s.id) + '">' + (t === 'seller' ? 'รับซื้อ' : 'ขาย') + '</button> ' +
+        '<button class="btn small" data-action="cust-edit" data-id="' + esc(s.id) + '">แก้ไข</button> ' +
+        '<button class="btn small danger" data-action="cust-del" data-id="' + esc(s.id) + '">ลบ</button></td></tr>';
+    }).join('') || '<tr><td colspan="7" class="c hint">ยังไม่มีรายชื่อ — เพิ่มชื่อด้านบน</td></tr>') +
+    '</table></div><p class="hint">ลบชื่อแล้ว บิลเก่าของลูกค้าคนนั้นยังอยู่ในประวัติตามเดิม</p></div>';
+};
+function custSave(t) {
+  const tr = t.closest('tr'), s = CUST_LIST(custType).find(x => x.id === tr.dataset.id); if (!s) return;
+  const name = $('.seName', tr).value.trim();
+  if (!name) { toast('กรุณาใส่ชื่อ'); return; }
+  if (activeCust(custType).some(x => x.id !== s.id && sameName(x.name, name))) { toast('มีชื่อ "' + name + '" อยู่แล้ว'); return; }
+  Object.assign(s, { name, phone: $('.sePhone', tr).value.trim(), note: $('.seNote', tr).value.trim() });
+  if (!saveState()) return;
+  custEdit = null; RENDER.sellers(); toast('บันทึกแล้ว');
+}
+
+// ----- ปุ่ม / ช่องกรอก ของโหมดซื้อ-ขาย -----
+const TRADE_ACTIONS = {
+  'trate-save': t => saveTradeRate(t.dataset.kind),
+  'trade-new': t => {
+    const k = t.dataset.kind;
+    if (draftHasTrade(k) && !confirm('ข้อมูลในฟอร์มยังไม่ได้เซฟ ต้องการทิ้งแล้วเริ่มบิลใหม่หรือไม่?')) return;
+    const prevSrc = k === 'buy' && tdraft.buy ? tdraft.buy.src : null;   // บิลใหม่ของรับซื้อ: อยู่แบบการซื้อเดิม (หน้าร้าน / ปณ)
+    newTradeDraft(k); if (prevSrc) tdraft.buy.src = prevSrc;
+    RENDER[k](); window.scrollTo(0, 0);
+    const f = $(k === 'buy' ? '#buySeller, #buyPoSrc' : '#saleCustomer'); if (f) f.focus();
+  },
+  'trade-save': t => saveTrade(t.dataset.kind, false),
+  'trade-save-print': t => saveTrade(t.dataset.kind, true),
+  'trade-edit': t => editTrade(t.dataset.kind, t.dataset.id),
+  'trade-view': t => { const r = tradeList(t.dataset.kind).find(x => x.id === t.dataset.id); if (r) openSheet(tradeSheetHtml(t.dataset.kind, r)); },
+  'trade-void': t => voidTrade(t.dataset.kind, t.dataset.id),
+  'trade-sets': t => { tdraft[t.dataset.kind].showSets = true; RENDER[t.dataset.kind](); },
+  'buy-price-edit': () => { const D = tdraft.buy; if (D.locked) return; D.custom = true; RENDER.buy(); const p = $('#tab-buy input.tprice'); if (p) { p.focus(); p.select(); } },
+  'buy-price-reset': () => { const D = tdraft.buy; if (D.locked) return; D.custom = false; RENDER.buy(); },
+  'price-step': t => {   // ปุ่ม − / + ข้างช่องราคา: ขยับทีละ 50 สตางค์ (ปัดให้ลงตัวที่ .00 / .50 ก่อน)
+    const inp = t.parentNode.querySelector('input'); if (!inp || inp.disabled) return;
+    const v = Math.max(0, Math.round(num(inp.value) / PRICE_STEP) * PRICE_STEP + (+t.dataset.d) * PRICE_STEP);
+    inp.value = v ? round2(v) : ''; inp.dispatchEvent(new Event('input', { bubbles: true }));
+  },
+  'buy-src': t => { const D = tdraft.buy; if (D.locked || D.src === t.dataset.src) return; D.src = t.dataset.src; RENDER.buy(); },
+  'buy-full': t => {
+    const D = tdraft.buy; if (D.locked) return;
+    const total = calcTrade(D.qty, D.price).total, f = t.dataset.f, other = f === 'cash' ? D.transfer : D.cash;
+    D[f] = Math.max(0, round2(total - other)); $(f === 'cash' ? '#buyCash' : '#buyTransfer').value = D[f] || ''; recalcTrade('buy');
+  },
+  'po-add': () => {
+    const name = $('#poName').value.trim();
+    if (!name) { toast('กรุณาใส่ชื่อ ปณ'); $('#poName').focus(); return; }
+    if (poList().concat(FAR_SRC).some(p => sameName(p, name))) { toast('มี "' + name + '" อยู่แล้ว'); return; }
+    state.trconf.po = poList().concat([name]); state.trconf.ts = Date.now();
+    if (saveState()) { RENDER.sellers(); toast('เพิ่ม "' + name + '" แล้ว'); }
+  },
+  'po-del': t => {
+    const name = t.dataset.name;
+    if (!confirm('ลบ "' + name + '" ออกจากรายการแหล่ง ปณ?\n(บิลเก่ายังอยู่)')) return;
+    state.trconf.po = poList().filter(p => p !== name); state.trconf.ts = Date.now();
+    if (saveState()) { RENDER.sellers(); toast('ลบแล้ว'); }
+  },
+  'sale-dep': t => { const D = tdraft.sale; if (D.locked) return; D.deposit = +t.dataset.v; $('#saleDeposit').value = D.deposit || ''; recalcTrade('sale'); },
+  'sale-full': t => {
+    const D = tdraft.sale; if (D.locked) return;
+    const net = round2(calcTrade(D.qty, D.price).total - D.deposit), f = t.dataset.f, other = f === 'cash' ? D.transfer : D.cash;
+    D[f] = Math.max(0, round2(net - other)); $(f === 'cash' ? '#saleCash' : '#saleTransfer').value = D[f] || ''; recalcTrade('sale');
+  },
+  'tf-range': t => {
+    const f = tfilter[t.dataset.kind], today = dayKey(Date.now());
+    if (t.dataset.r === 'today') Object.assign(f, { from: today, to: today, draw: '' }); else Object.assign(f, { from: '', to: '', draw: currentDraw() });
+    RENDER[t.dataset.kind + 'hist']();
+  },
+  'seller-quick': () => {
+    const name = prompt('ชื่อลูกค้าใหม่ (จะถูกเพิ่มในรายชื่อคนนำมาขาย):');
+    if (name === null) return;
+    const s = addCust('seller', name, '', '');
+    if (s && saveState()) { tdraft.buy.sellerId = s.id; RENDER.buy(); toast('เพิ่มลูกค้า "' + s.name + '" แล้ว'); }
+  },
+  'cust-type': t => { custType = t.dataset.t; custEdit = null; RENDER.sellers(); },
+  'cust-add': () => {
+    const s = addCust(custType, $('#slName').value, $('#slPhone').value, $('#slNote').value);
+    if (s && saveState()) { RENDER.sellers(); toast('เพิ่ม "' + s.name + '" แล้ว'); $('#slName').focus(); }
+  },
+  'cust-edit': t => { custEdit = t.dataset.id; RENDER.sellers(); const i = $('#tab-sellers .seName'); if (i) i.focus(); },
+  'cust-cancel': () => { custEdit = null; RENDER.sellers(); },
+  'cust-save': custSave,
+  'cust-del': t => {
+    const s = CUST_LIST(custType).find(x => x.id === t.dataset.id);
+    if (!s || !confirm('ลบ "' + s.name + '" ออกจากรายชื่อ?\n(บิลเก่าของลูกค้าคนนี้ยังอยู่)')) return;
+    s.del = true; s.delTs = Date.now();
+    if (saveState()) { RENDER.sellers(); toast('ลบแล้ว'); }
+  },
+  'cust-trade': t => {
+    const k = custType === 'seller' ? 'buy' : 'sale', s = CUST_LIST(custType).find(x => x.id === t.dataset.id); if (!s) return;
+    if (draftHasTrade(k) && !confirm('ฟอร์มมีข้อมูลที่ยังไม่ได้เซฟ ต้องการทิ้งแล้วเริ่มบิลใหม่หรือไม่?')) return;
+    newTradeDraft(k, k === 'buy' ? s.id : s.name); showTab(k);
+    const q = $('#tab-' + k + ' input.tqty'); if (q) q.focus();
+  },
+  'close-save': saveClose,
+  'stock-save': saveStockCount,
+  'close-print': printClose,
+  'trdraw-save': () => {
+    const v = $('#drawSet').value;
+    if (!v) { toast('กรุณาเลือกวันออกรางวัล'); return; }
+    if (v < dayKey(Date.now())) { toast('วันออกรางวัลต้องเป็นวันนี้หรือหลังจากนี้'); return; }
+    state.trconf.draw = v; state.trconf.ts = Date.now();
+    if (saveState()) { stockDraw = currentDraw(); RENDER.stock(); toast('ตั้งเป็น' + drawLabel(v) + 'แล้ว'); }
+  },
+  'trdraw-auto': () => { state.trconf.draw = ''; state.trconf.ts = Date.now(); if (saveState()) { stockDraw = currentDraw(); RENDER.stock(); toast('ให้ระบบเลือกงวดเองแล้ว'); } }
+};
+function tradeInput(t) {   // คืน true ถ้าเป็นช่องของโหมดซื้อ-ขาย
+  const k = t.dataset && t.dataset.kind, D = k && tdraft[k];
+  if (t.classList.contains('tqty') && D) { D.qty[t.dataset.k] = Math.max(0, Math.floor(num(t.value))); recalcTrade(k); return true; }
+  if (t.classList.contains('tprice') && D) {
+    D.price[t.dataset.pk] = Math.max(0, round2(num(t.value))); D.priceTouched = true;
+    if (k === 'sale') { const b = basePrice('sale', D.day)[t.dataset.pk]; t.classList.toggle('diff', b > 0 && D.price[t.dataset.pk] > 0 && D.price[t.dataset.pk] !== b); }
+    recalcTrade(k); return true;
+  }
+  if (t.id === 'saleCustomer') { tdraft.sale.customer = t.value; return true; }
+  if (t.id === 'buyTaker') { tdraft.buy.taker = t.value; return true; }
+  if (t.id === 'buyPoFrom') { tdraft.buy.poFrom = t.value; return true; }
+  if (t.id === 'buyNote') { tdraft.buy.note = t.value; return true; }
+  if (t.id === 'buyCash' || t.id === 'buyTransfer') { tdraft.buy[t.id === 'buyCash' ? 'cash' : 'transfer'] = Math.max(0, round2(num(t.value))); recalcTrade('buy'); return true; }
+  if (t.id === 'saleNote') { tdraft.sale.note = t.value; return true; }
+  if (t.id === 'saleDeposit' || t.id === 'saleCash' || t.id === 'saleTransfer') {
+    tdraft.sale[{ saleDeposit: 'deposit', saleCash: 'cash', saleTransfer: 'transfer' }[t.id]] = Math.max(0, round2(num(t.value))); recalcTrade('sale'); return true;
+  }
+  if (t.classList.contains('tfQ')) { tfilter[t.dataset.kind].q = t.value; (t.dataset.kind === 'buy' ? renderBuyHist : renderSaleHist)(); return true; }
+  if (t.classList.contains('ccnt') || t.classList.contains('scnt')) { updateCloseDiffs(); return true; }
+  return false;
+}
+function tradeChange(t) {
+  if (t.id === 'buySeller') { tdraft.buy.sellerId = t.value; const q = $('#tab-buy input.tqty'); if (t.value && q) q.focus(); return true; }
+  if (t.id === 'buyPoSrc') {   // ต่างจังหวัด/ต่างอำเภอ ต้องมีช่องใส่ที่มา: วาดฟอร์มใหม่ แล้วไปช่องถัดไป
+    const D = tdraft.buy; D.poSrc = t.value; RENDER.buy();
+    const nx = $(FAR_SRC.includes(D.poSrc) ? '#buyPoFrom' : '#tab-buy input.tqty'); if (D.poSrc && nx) nx.focus(); return true;
+  }
+  const k = t.dataset && t.dataset.kind;
+  if (t.classList.contains('tfFrom') || t.classList.contains('tfTo') || t.classList.contains('tfDraw') || t.classList.contains('tfOwe') || t.classList.contains('tfSrc')) {
+    const f = tfilter[k];
+    if (t.classList.contains('tfFrom')) f.from = t.value; else if (t.classList.contains('tfTo')) f.to = t.value;
+    else if (t.classList.contains('tfDraw')) f.draw = t.value; else if (t.classList.contains('tfSrc')) f.src = t.value; else f.owe = t.checked;
+    (k === 'buy' ? renderBuyHist : renderSaleHist)(); return true;
+  }
+  if (t.id === 'closeDay') { closeDay = t.value || dayKey(Date.now()); RENDER.stock(); return true; }
+  if (t.id === 'stockDraw') { stockDraw = t.value; RENDER.stock(); return true; }
+  return false;
+}
+function tradeKeydown(e) {
+  const t = e.target;
+  if (e.key !== 'Enter' || !t.matches || !t.matches('#tab-buy input, #tab-sale input, #tab-sellers input, #tab-buy select')) return false;
+  e.preventDefault();
+  if (e.repeat || !$('#modal').hidden) return true;
+  if (t.classList.contains('trate')) { saveTradeRate(t.dataset.kind); return true; }
+  if (t.closest('#tab-sellers')) { if (t.closest('tr[data-id]')) custSave(t); else TRADE_ACTIONS['cust-add'](); return true; }
+  const k = t.closest('#tab-buy') ? 'buy' : 'sale', D = tdraft[k];
+  if (!D || D.locked) return true;
+  const inputs = $$('#tab-' + k + ' #saleCustomer, #tab-' + k + ' input.tqty, #tab-' + k + ' input.tprice:not(:disabled), #tab-' + k + ' input.money, #tab-' + k + ' #saleNote');
+  const at = inputs.indexOf(t);
+  // Ctrl+Enter ที่ช่องใดก็ได้ หรือ Enter ที่ช่องสุดท้าย = เซฟและปริ๊นบิลทันที
+  if (e.ctrlKey || at === inputs.length - 1) { t.blur(); saveTrade(k, true); return true; }
+  const next = at < 0 ? inputs[0] : inputs[at + 1];
+  if (next) { next.focus(); if (next.select) next.select(); }
+  return true;
+}
+
 /* ===================== 5) ตั้งค่า ===================== */
 function prizeRowHtml(p) {
   return '<tr><td><input type="text" class="pName" value="' + esc(p.name) + '" style="width:100%"></td>' +
@@ -983,6 +1883,14 @@ function allRecs() {
   state.users.forEach(u => out.push(['user', u.uid, u]));
   Object.keys(state.shops).forEach(n => out.push(['shop', n, state.shops[n]]));
   out.push(['conf', 'settings', state.settings]);
+  state.sellers.forEach(s => out.push(['seller', s.id, s]));
+  state.buys.forEach(b => out.push(['buy', b.id, b]));
+  Object.keys(state.buyRates).forEach(k => out.push(['buyrate', k, state.buyRates[k]]));
+  state.buyers.forEach(s => out.push(['buyer', s.id, s]));
+  state.sales.forEach(s => out.push(['sale', s.id, s]));
+  Object.keys(state.saleRates).forEach(k => out.push(['salerate', k, state.saleRates[k]]));
+  if (Object.keys(state.trconf).length) out.push(['trconf', 'main', state.trconf]);
+  Object.keys(state.trclose).forEach(k => out.push(['trclose', k, state.trclose[k]]));
   return out;
 }
 function recMap() { const m = new Map(); allRecs().forEach(([k, id, o]) => m.set(k + '|' + id, o)); return m; }
@@ -1099,6 +2007,8 @@ function applyRows(rows) {
   if (!rows.length) return false;
   const myUid = currentUser && currentUser.uid, notes = [];
   const bi = new Map(state.bills.map((b, i) => [b.id, i])), ci = new Map(state.cash.map((c, i) => [c.id, i])), ui = new Map(state.users.map((u, i) => [u.uid, i]));
+  const si = new Map(state.sellers.map((s, i) => [s.id, i])), yi = new Map(state.buys.map((b, i) => [b.id, i]));
+  const ri = new Map(state.buyers.map((s, i) => [s.id, i])), xi = new Map(state.sales.map((s, i) => [s.id, i]));
   let changed = false;
   const put = (list, idx, id, d) => {
     const i = idx.get(id);
@@ -1115,18 +2025,34 @@ function applyRows(rows) {
     else if (r.k === 'user') { d.uid = r.id; cur = state.users[ui.get(r.id)]; }
     else if (r.k === 'shop') { cur = state.shops[r.id]; }
     else if (r.k === 'conf' && r.id === 'settings') { cur = state.settings; obj = Object.assign(defaultState().settings, d); }
+    else if (r.k === 'seller') { d.id = r.id; cur = state.sellers[si.get(r.id)]; }
+    else if (r.k === 'buy') { d.id = r.id; cur = state.buys[yi.get(r.id)]; }
+    else if (r.k === 'buyrate') { cur = state.buyRates[r.id]; }
+    else if (r.k === 'buyer') { d.id = r.id; cur = state.buyers[ri.get(r.id)]; }
+    else if (r.k === 'sale') { d.id = r.id; cur = state.sales[xi.get(r.id)]; }
+    else if (r.k === 'salerate') { cur = state.saleRates[r.id]; }
+    else if (r.k === 'trconf' && r.id === 'main') { cur = state.trconf; }
+    else if (r.k === 'trclose') { cur = state.trclose[r.id]; }
     else return;
     if (cur && canon(cur) === canon(obj)) { seen.set(key, JSON.stringify(cur)); return; }
     if (r.k === 'bill') { const old = put(state.bills, bi, r.id, d); if (old && old.no !== d.no) notes.push('เลขบิล ' + old.no + ' ซ้ำกับเครื่องอื่น เปลี่ยนเป็น ' + d.no); }
     else if (r.k === 'cash') put(state.cash, ci, r.id, d);
     else if (r.k === 'user') put(state.users, ui, r.id, d);
     else if (r.k === 'shop') state.shops[r.id] = d;
+    else if (r.k === 'seller') put(state.sellers, si, r.id, d);
+    else if (r.k === 'buy') { const old = put(state.buys, yi, r.id, d); if (old && old.seq !== d.seq) notes.push('ลำดับรับซื้อ ' + old.seq + ' ซ้ำกับเครื่องอื่น เปลี่ยนเป็นลำดับที่ ' + d.seq); }
+    else if (r.k === 'buyrate') state.buyRates[r.id] = d;
+    else if (r.k === 'buyer') put(state.buyers, ri, r.id, d);
+    else if (r.k === 'sale') { const old = put(state.sales, xi, r.id, d); if (old && old.seq !== d.seq) notes.push('ลำดับบิลขาย ' + old.seq + ' ซ้ำกับเครื่องอื่น เปลี่ยนเป็นลำดับที่ ' + d.seq); }
+    else if (r.k === 'salerate') state.saleRates[r.id] = d;
+    else if (r.k === 'trconf') state.trconf = d;
+    else if (r.k === 'trclose') state.trclose[r.id] = d;
     else state.settings = obj;
     seen.set(key, JSON.stringify(obj)); changed = true;
   });
   if (!changed) return false;
   const byTs = (a, b) => (a.ts || 0) - (b.ts || 0);
-  state.bills.sort(byTs); state.cash.sort(byTs); state.users.sort(byTs);
+  state.bills.sort(byTs); state.cash.sort(byTs); state.users.sort(byTs); state.sellers.sort(byTs); state.buys.sort(byTs); state.buyers.sort(byTs); state.sales.sort(byTs);
   if (myUid) {
     const u = state.users.find(x => x.uid === myUid);
     if (u) {
@@ -1147,7 +2073,11 @@ function afterRemoteChange(force) {
     return;
   }
   const a = document.activeElement, typing = !!(a && a.closest && a.closest('main') && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName));
+  ['buy', 'sale'].forEach(k => { const D = tdraft[k]; if (D && D.id && !tradeList(k).some(r => r.id === D.id)) { tdraft[k] = null; if (currentTab === k) force = true; } });
   if (currentTab === 'bill') { if (force || !draft || draft.locked) RENDER.bill(); return; }
+  if (currentTab === 'buy' || currentTab === 'sale') { const D = tdraft[currentTab]; if (force || ((!D || D.locked) && !typing)) RENDER[currentTab](); return; }
+  if (currentTab === 'sellers' && custEdit && !force) return;
+  if (currentTab === 'stock' && !force && $$('#tab-stock input.money').some(i => i.value !== '')) return;
   if (force) { RENDER[currentTab](); return; }
   if (currentTab === 'settings' || typing) return;
   if (currentTab === 'cash' && $$('#tab-cash input').some(i => i.value !== '')) return;
@@ -1264,7 +2194,7 @@ function cloudDisconnect() {
 }
 // ล้างข้อมูลเคลียร์บัญชี: ลบบิลและรายการเงินทั้งหมด (ถ้าเชื่อมฐานข้อมูลกลาง = ทุกเครื่อง) แล้วเริ่มเลขบิลใหม่
 async function wipeAll() {
-  const keep = 'ผู้ใช้ การตั้งค่า และรายการรางวัลยังอยู่เหมือนเดิม';
+  const keep = 'ผู้ใช้ การตั้งค่า รายการรางวัล และข้อมูลโหมดซื้อ-ขาย (รายชื่อลูกค้า บิลรับซื้อ บิลขาย สต๊อก) ยังอยู่เหมือนเดิม';
   if (prompt(cloud.code
     ? 'ล้างข้อมูลเคลียร์บัญชี\nลบบิลและรายการเงินทั้งหมด "ของทุกเครื่อง" แล้วเริ่มรอบใหม่ (เลขบิลเริ่ม 1 ใหม่)\n' + keep + ' · ข้อมูลรอบนี้จะถูกเก็บสำรองไว้ในฐานข้อมูล\n\nพิมพ์คำว่า ลบ เพื่อยืนยัน'
     : 'ล้างข้อมูลเคลียร์บัญชี\nลบบิลและรายการเงินทั้งหมดในเครื่องนี้ กู้คืนไม่ได้หากไม่มีไฟล์สำรอง\n' + keep + '\n\nพิมพ์คำว่า ลบ เพื่อยืนยัน') !== 'ลบ') return;
@@ -1504,9 +2434,12 @@ const ACTIONS = {
   'line-refresh': lineLoadUsers,
   'line-approve': t => lineSet(t, 'approve'),
   'line-block': t => lineSet(t, 'block'),
-  'line-config-save': lineConfigSave
+  'line-config-save': lineConfigSave,
+  ...TRADE_ACTIONS
 };
 document.addEventListener('click', e => {
+  const md = e.target.closest('#modes button');
+  if (md) { setMode(md.dataset.mode); return; }
   const tab = e.target.closest('#tabs button');
   if (tab) { showTab(tab.dataset.tab); return; }
   const t = e.target.closest('[data-action]');
@@ -1514,6 +2447,7 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('input', e => {
   const t = e.target;
+  if (tradeInput(t)) return;
   if (t.classList.contains('qty')) {
     draft.qtys[+t.dataset.sec][+t.dataset.row] = Math.max(0, Math.floor(num(t.value)));
     recalcDraft();
@@ -1538,6 +2472,7 @@ document.addEventListener('input', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (tradeChange(t)) return;
   if (t.id === 'histPeriod') { histFilter.period = t.value; renderHistTable(); }
   else if (t.id === 'histFrom' || t.id === 'histTo') {
     histFilter[t.id === 'histFrom' ? 'from' : 'to'] = t.value;
@@ -1565,7 +2500,9 @@ document.addEventListener('keydown', e => {
     if (e.ctrlKey || at === inputs.length - 1) { e.target.blur(); saveBill(true); return; }
     const next = at < 0 ? null : inputs[at + 1];
     if (next) { next.focus(); next.select(); }
+    return;
   }
+  tradeKeydown(e);
 });
 
 refreshTop(); tick(); setInterval(tick, 1000); applyAuth(); renderSyncStat();
