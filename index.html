@@ -1135,13 +1135,45 @@ function addCust(type, name, phone, note, quiet) {
 const tdraft = { buy: null, sale: null };
 const tradeList = kind => (kind === 'buy' ? state.buys : state.sales);
 const nextSeq = (kind, f, v) => tradeList(kind).reduce((a, r) => (r[f] === v ? Math.max(a, r.seq || 0) : a), 0) + 1;
+// ประเภทลูกค้าหน้าขาย: ปกติใช้ราคาขายวันนี้ ; พิเศษ / walk-in จำราคาที่ใช้ล่าสุดของวันนี้
+const TIERS = { n: 'ปกติ', s: 'พิเศษ', w: 'walk-in' };
+function tierPrice(tier) {
+  const base = basePrice('sale'), today = dayKey(Date.now());
+  if (tier === 'n') return base;
+  const last = state.sales.filter(r => !r.void && r.tier === tier && r.day === today).sort((a, b) => b.ts - a.ts)[0];
+  return Object.assign(base, last ? last.prices : {});
+}
+function setTier(tier) {
+  const D = tdraft.sale; if (!D || D.locked || !TIERS[tier]) return;
+  D.tier = tier; D.price = tierPrice(tier); D.priceTouched = tier !== 'n'; RENDER.sale();
+  if (tier !== 'n') toast('ลูกค้า' + TIERS[tier] + ': ตรวจหรือใส่ราคาในช่องราคา/ใบ', 3500);
+}
 function newTradeDraft(kind, who) {
   const D = { kind, id: null, day: null, locked: false, qty: {}, price: basePrice(kind), custom: false, priceTouched: false, showSets: false };
-  if (kind === 'buy') Object.assign(D, { src: 'shop', sellerId: who || '', sellerName: '', poSrc: '', poFrom: '', taker: DEFAULT_TAKER, cash: 0, transfer: 0, note: '' });
-  else Object.assign(D, { customer: who || '', deposit: 0, cash: 0, transfer: 0, note: '' });
+  if (kind === 'buy') Object.assign(D, { src: 'shop', sellerId: who || '', sellerName: '', poSrc: '', poFrom: '', taker: defaultTaker(), cash: 0, transfer: 0, note: '' });
+  else Object.assign(D, { tier: 'n', customer: who || '', deposit: 0, cash: 0, transfer: 0, note: '' });
   tdraft[kind] = D; return D;
 }
 // รับซื้อมี 2 แบบ: ซื้อหน้าร้าน (ลูกค้านำมาขาย) / ของจาก ปณ และรับจากต่างจังหวัด-ต่างอำเภอ
+const TAKERS = ['คุณพ่อ', 'คุณแม่', 'อาร์ท', 'ไอซ์'];   // ผู้รับซื้อฝั่งร้าน
+const defaultTaker = () => (currentUser && TAKERS.includes(currentUser.nick) ? currentUser.nick : DEFAULT_TAKER);
+// สรุปหน้ารับซื้อทั่วไป: ใครรับของจากใคร จ่ายไปเท่าไหร่ (เฉพาะบิลในแท็บนี้ ไม่รวมบิลที่ยกเลิก)
+let buySumMode = 'day';
+function buySumHtml() {
+  const today = dayKey(Date.now()), draw = currentDraw();
+  const bills = state.buys.filter(b => !b.void && (buySumMode === 'day' ? b.day === today : drawOf(b) === draw)).sort((a, b) => a.ts - b.ts);
+  const names = Array.from(new Set(TAKERS.concat(bills.map(b => b.taker || DEFAULT_TAKER))));
+  const sum = list => list.reduce((a, b) => ({ total: round2(a.total + (b.total || 0)), cash: round2(a.cash + (b.cash || 0)), transfer: round2(a.transfer + (b.transfer || 0)), owe: round2(a.owe + (b.owe || 0)) }), { total: 0, cash: 0, transfer: 0, owe: 0 });
+  const cells = t => gridTd(fmt(t.total), GRID_NUM) + gridTd(fmt(t.cash), GRID_NUM) + gridTd(fmt(t.transfer), GRID_NUM) + gridTd('<b>' + fmt(round2(t.cash + t.transfer)) + '</b>', GRID_NUM) + gridTd(t.owe ? '<span style="color:#c62828">' + fmt(t.owe) + '</span>' : '–', GRID_NUM);
+  const head = first => '<tr>' + [first, 'ยอดซื้อ', 'เงินสด', 'เงินโอน', 'จ่ายแล้วรวม', 'ค้าง'].map(x => gridTd(x, GRID_HEAD, 'th')).join('') + '</tr>';
+  const used = names.filter(n => bills.some(b => (b.taker || DEFAULT_TAKER) === n));
+  return '<div class="card"><h3>สรุปคนรับซื้อ</h3><div class="seg">' + [['day', 'วันนี้'], ['draw', drawLabel(draw)]].map(m => '<button class="btn small' + (buySumMode === m[0] ? ' primary' : '') + '" data-action="buy-sum" data-m="' + m[0] + '">' + esc(m[1]) + '</button>').join('') + '</div>' +
+    '<div class="scroll">' + gridTable([head('ผู้รับซื้อ')].concat(names.map(n => '<tr>' + gridTd(esc(n)) + cells(sum(bills.filter(b => (b.taker || DEFAULT_TAKER) === n))) + '</tr>'), '<tr>' + gridTd('<b>รวมทั้งหมด</b>') + cells(sum(bills)) + '</tr>')) + '</div>' +
+    used.map(n => {
+      const list = bills.filter(b => (b.taker || DEFAULT_TAKER) === n);
+      return '<h4 style="margin:12px 0 4px">' + esc(n) + ' รับของจาก</h4><div class="scroll">' + gridTable([head('คนที่นำมาขาย')].concat(list.map(b => '<tr>' + gridTd(esc(buyWho(b)) + '<div class="hint">' + (buySumMode === 'draw' ? dayLabel(b.day) + ' · ' : '') + 'ลำดับ ' + b.seq + ' · ' + fmt0(b.books) + ' เล่ม</div>') + cells(sum([b])) + '</tr>'))) + '</div>';
+    }).join('') + (bills.length ? '' : '<p class="hint">ยังไม่มีบิลรับซื้อ' + (buySumMode === 'day' ? 'วันนี้' : 'งวดนี้') + '</p>') + '</div>';
+}
 const DEFAULT_TAKER = 'คุณพ่อ';   // ผู้รับซื้อฝั่งร้าน (ส่วนใหญ่คุณพ่อเป็นคนซื้อ)
 const BUY_SRC = { shop: 'ซื้อหน้าร้าน', po: 'ของจาก ปณ / ต่างจังหวัด' };
 const DEFAULT_PO = ['ปณ พระยืน (น้องหลิน)', 'ปณ ขอนแก่น (น้องหลิน)', 'ปณ ขอนแก่น (ของที่บ้าน)'];
@@ -1155,7 +1187,7 @@ function loadTradeDraft(kind, r, locked) {
   const D = { kind, id: r.id, day: r.day, locked, qty, price, custom: !!r.custom, priceTouched: true, showSets: r.items.some(i => i.qty && TITEM[i.k] && TITEM[i.k].set) };
   if (kind === 'buy') Object.assign(D, { src: srcOf(r), sellerId: r.sellerId || '', sellerName: r.seller || '', poSrc: r.poSrc || '', poFrom: r.poFrom || '',
     taker: r.taker || '', cash: r.cash || 0, transfer: r.transfer || 0, note: r.note || '' });
-  else Object.assign(D, { customer: r.customer || '', deposit: r.deposit || 0, cash: r.cash || 0, transfer: r.transfer || 0, note: r.note || '' });
+  else Object.assign(D, { tier: r.tier || 'n', customer: r.customer || '', deposit: r.deposit || 0, cash: r.cash || 0, transfer: r.transfer || 0, note: r.note || '' });
   tdraft[kind] = D; return D;
 }
 const draftHasTrade = kind => { const D = tdraft[kind]; return !!D && !D.locked && (!!D.id || Object.keys(D.qty).some(k => D.qty[k] > 0)); };
@@ -1168,7 +1200,7 @@ function ratesCardHtml(kind) {
     '<div class="' + (tr ? 'hint' : 'warnline') + '">' + (tr ? esc(summary) : (rt.day ? '⚠️ ยังไม่ได้ตั้งราคาวันนี้ — ใช้ราคาของ ' + dayLabel(rt.day) + ': ' + esc(summary) : '⚠️ ยังไม่ได้ตั้งราคา')) + '</div></summary>' +
     '<div class="rategrid">' + TROWS.map(r => {
       const inp = '<input type="number" class="trate" data-kind="' + kind + '" data-pk="' + r.pk + '" min="0" step="' + PRICE_STEP + '" inputmode="decimal" value="' + (src[r.pk] ? src[r.pk] : '') + '">';
-      return '<label class="f">' + r.name + (kind === 'buy' ? stepperHtml(inp) : inp) + (r.ks.length > 1 ? '<span class="hint">แถว = ราคานี้ +1</span>' : '') + '</label>';
+      return '<label class="f">' + r.name + stepperHtml(inp) + (r.ks.length > 1 ? '<span class="hint">แถว = ราคานี้ +1</span>' : '') + '</label>';
     }).join('') + '</div>' +
     '<div class="row" style="margin-top:10px;justify-content:space-between;align-items:center"><span class="hint">' + (tr ? 'ตั้งเมื่อ ' + fmtTime(tr.ts) + ' น.' + (tr.by ? ' โดย ' + esc(tr.by) : '') : 'ช่องที่ไม่ขายเว้นว่างได้ · แถวของชุด 3·4·5 ใบ คิดราคา +1 บาทให้เอง') + '</span>' +
     '<button class="btn' + (tr ? '' : ' primary') + '" data-action="trate-save" data-kind="' + kind + '">บันทึกราคาวันนี้</button></div></details></div>';
@@ -1186,7 +1218,7 @@ function itemsTableHtml(kind, priceOn) {
         (r.ks.length > 1 ? '<div>' + qin(r.ks[0], 'ก้อน') + '</div><div style="margin-top:4px">' + qin(r.ks[1], 'แถว') + '</div>' : qin(r.ks[0])) + '</td>' +
         '<td class="n">' + (function () {
           const inp = '<input class="tprice' + (diff ? ' diff' : '') + '" type="number" min="0" step="' + PRICE_STEP + '" inputmode="decimal" data-kind="' + kind + '" data-pk="' + r.pk + '" value="' + (D.price[r.pk] || '') + '"' + pdis + '>';
-          return kind === 'buy' && priceOn ? stepperHtml(inp) : inp;
+          return priceOn ? stepperHtml(inp) : inp;
         })() + (r.ks.length > 1 ? '<div class="hint rowp" id="' + kind + '-rowp-' + r.pk + '"></div>' : '') + '</td>' +
         '<td class="n" id="' + kind + '-sum-' + r.pk + '"></td></tr>';
     }).join('') +
@@ -1262,8 +1294,8 @@ RENDER.buy = function () {
       : '<label class="f" style="flex:1;min-width:200px">ลูกค้าที่นำมาขาย<select id="buySeller"' + dis + '>' + opts + '</select></label>' +
         (D.locked ? '' : '<button class="btn" data-action="seller-quick">+ ลูกค้าใหม่</button>')) +
     '<div class="stat" style="padding:6px 14px"><div class="k">ลำดับที่ (วันนี้)</div><div class="v">' + (saved ? saved.seq : nextSeq('buy', 'day', today)) + '</div></div></div>' +
-    '<div class="row" style="margin-top:10px"><label class="f" style="flex:1;min-width:160px">ผู้รับซื้อ (ฝั่งร้าน)<input type="text" id="buyTaker" list="takerlist" maxlength="40" autocomplete="off" value="' + esc(D.taker) + '"' + dis + '></label>' +
-    '<datalist id="takerlist">' + takers.map(n => '<option value="' + esc(n) + '">').join('') + '</datalist></div></div>' +
+    '<div class="row" style="margin-top:10px"><label class="f" style="flex:1;min-width:160px">ผู้รับซื้อ (ฝั่งร้าน)<select id="buyTaker"' + dis + '>' +
+    Array.from(new Set(TAKERS.concat(D.taker || DEFAULT_TAKER))).map(n => '<option' + (n === D.taker ? ' selected' : '') + '>' + esc(n) + '</option>').join('') + '</select></label></div></div>' +
     '<div class="card"><div class="formhead"><span>' + (po ? 'รายการที่รับเข้า ' : 'รายการที่นำมาขาย ') + (D.custom ? '<span class="tag gold">ราคาพิเศษ</span>' : '<span class="tag ok">ราคาประจำวัน</span>') + '</span>' +
     (D.locked ? '' : D.custom ? '<button class="btn small" data-action="buy-price-reset">ใช้ราคาประจำวัน</button>' : '<button class="btn small" data-action="buy-price-edit">✏️ แก้ไขราคา</button>') + '</div>' +
     itemsTableHtml('buy', D.custom && !D.locked) +
@@ -1274,6 +1306,7 @@ RENDER.buy = function () {
     '<tr><td>จ่ายเงินโอน <button class="btn small" data-action="buy-full" data-f="transfer"' + dis + '>จ่ายเต็ม</button></td><td class="n">' + money('buyTransfer', D.transfer) + '</td></tr>' +
     '<tr><td>สถานะ</td><td class="n"><b id="buy-owe"></b></td></tr></table>' +
     '<label class="f" style="margin-top:10px">หมายเหตุ<input type="text" id="buyNote" maxlength="100" autocomplete="off" value="' + esc(D.note) + '"' + dis + '></label></div>' +
+    (rcvSeeMoney() ? buySumHtml() : '') +
     actionBarHtml('buy', po ? 'ยอดที่ต้องจ่าย' : 'จ่ายลูกค้า', D, saved);
   recalcTrade('buy');
 };
@@ -1288,7 +1321,8 @@ RENDER.sale = function () {
     '<div class="card"><div class="row">' +
     '<label class="f" style="flex:1;min-width:200px">ชื่อลูกค้า (เว้นว่าง = หน้าร้าน)<input type="text" id="saleCustomer" list="buyerlist" maxlength="60" autocomplete="off" enterkeyhint="next" value="' + esc(D.customer) + '"' + dis + '></label>' +
     '<datalist id="buyerlist">' + activeCust('buyer').map(b => '<option value="' + esc(b.name) + '">').join('') + '</datalist>' +
-    '<div class="stat" style="padding:6px 14px"><div class="k">ลำดับที่ (งวดนี้)</div><div class="v">' + (saved ? saved.seq : nextSeq('sale', 'draw', draw)) + '</div></div></div></div>' +
+    '<div class="stat" style="padding:6px 14px"><div class="k">ลำดับที่ (งวดนี้)</div><div class="v">' + (saved ? saved.seq : nextSeq('sale', 'draw', draw)) + '</div></div></div>' +
+    '<div class="row" style="margin-top:10px;gap:8px">' + Object.keys(TIERS).map(k => '<button class="btn' + ((D.tier || 'n') === k ? ' primary' : '') + '" data-action="sale-tier" data-tier="' + k + '"' + dis + '>' + TIERS[k] + '</button>').join('') + '</div></div>' +
     '<div class="card"><div class="formhead"><span>รายการขาย</span></div>' + itemsTableHtml('sale', !D.locked) +
     '<p class="hint">ราคาตั้งต้นมาจากราคาขายวันนี้ แก้ได้ทุกช่อง (ช่องสีเหลือง = ไม่ตรงราคาวันนี้)</p></div>' +
     '<div class="card"><h3>ชำระเงิน</h3><table class="paytable">' +
@@ -1349,7 +1383,7 @@ function saveTrade(kind, andPrint) {
     const customer = D.customer.trim() || 'หน้าร้าน', base = basePrice('sale', rec ? rec.day : null);
     let buyer = customer === 'หน้าร้าน' ? null : activeCust('buyer').find(b => sameName(b.name, customer));
     if (!buyer && customer !== 'หน้าร้าน') buyer = addCust('buyer', customer, '', '', true);   // ลูกค้าใหม่: จำชื่อไว้ให้อัตโนมัติ
-    fields = { customer, buyerId: buyer ? buyer.id : '', items: r.items, prices, tickets: r.tickets, books: r.books, sets: r.sets,
+    fields = { tier: D.tier || 'n', customer, buyerId: buyer ? buyer.id : '', items: r.items, prices, tickets: r.tickets, books: r.books, sets: r.sets,
       gross: r.total, deposit, net, cash, transfer, owe, note: D.note.trim(), custom: Object.keys(prices).some(pk => prices[pk] !== base[pk]) };
   }
   if (rec) Object.assign(rec, fields, { editedTs: Date.now(), editedBy: userLabel() });
@@ -1362,7 +1396,13 @@ function saveTrade(kind, andPrint) {
   if (!saveState()) return;
   loadTradeDraft(kind, rec, true); RENDER[kind]();
   toast((rec.editedTs ? 'บันทึกการแก้ไขบิลลำดับที่ ' : (kind === 'buy' ? 'เซฟบิลรับซื้อ ลำดับที่ ' : 'เซฟบิลขาย ลำดับที่ ')) + rec.seq + ' แล้ว');
-  if (andPrint) printTrade(kind, rec);
+  // ส่งขึ้นฐานข้อมูลทันที (ไม่รอรอบ 5 วินาที) ฐานข้อมูลเป็นคนตัดสินเลขลำดับ ; ก่อนปริ๊นรอเลขจริงไม่เกิน 3 วินาที
+  const sent = pushNow((kind === 'buy' ? 'buy|' : 'sale|') + rec.id);
+  if (andPrint) Promise.race([sent, new Promise(ok => setTimeout(ok, 3000))]).then(() => printTrade(kind, tradeList(kind).find(x => x.id === rec.id) || rec));
+}
+async function pushNow(key) {
+  await cloudSync();
+  if (cloud.dirty[key]) await cloudSync();   // รอบที่กำลังวิ่งอยู่อาจจบก่อนเห็นรายการนี้
 }
 function editTrade(kind, id) {
   if (id) {   // เปิดบิลเก่าจากประวัติมาแก้
@@ -1475,7 +1515,7 @@ function renderSaleHist() {
     '<div class="stat"><div class="k">เงินโอน</div><div class="v">' + fmt(S('transfer')) + '</div></div>' +
     '<div class="stat' + (S('owe') ? ' bad' : '') + '"><div class="k">ค้างชำระ</div><div class="v">' + fmt(S('owe')) + '</div></div></div>' +
     '<div class="card"><div class="scroll"><table><tr><th class="c">ลำดับ</th><th>วันที่ เวลา</th><th>ลูกค้า</th><th>รายการ</th><th class="n">เล่ม</th><th class="n">ยอดขาย</th><th class="n">มัดจำ</th><th class="n">สุทธิ</th><th class="n">สด</th><th class="n">โอน</th><th class="n">ค้าง</th><th></th></tr>' +
-    (list.map(r => '<tr class="' + (r.void ? 'void' : '') + '"><td class="c"><b>' + esc(r.seq) + '</b></td><td>' + fmtDT(r.ts) + '</td><td>' + esc(r.customer) + (r.note ? '<div class="hint">' + esc(r.note) + '</div>' : '') + '</td>' +
+    (list.map(r => '<tr class="' + (r.void ? 'void' : '') + '"><td class="c"><b>' + esc(r.seq) + '</b></td><td>' + fmtDT(r.ts) + '</td><td>' + esc(r.customer) + (r.tier && r.tier !== 'n' ? ' <span class="tag gold">' + TIERS[r.tier] + '</span>' : '') + (r.note ? '<div class="hint">' + esc(r.note) + '</div>' : '') + '</td>' +
       '<td>' + esc(itemsText(r.items)) + (r.custom ? ' <span class="tag gold">ราคาพิเศษ</span>' : '') + '</td><td class="n">' + fmt0(recBooks(r)) + '</td>' +
       '<td class="n">' + fmt(r.gross) + '</td><td class="n">' + (r.deposit ? fmt(r.deposit) : '') + '</td><td class="n"><b>' + fmt(r.net) + '</b></td>' +
       '<td class="n">' + (r.cash ? fmt(r.cash) : '') + '</td><td class="n">' + (r.transfer ? fmt(r.transfer) : '') + '</td>' +
@@ -1731,6 +1771,7 @@ const TRADE_ACTIONS = {
   'trade-void': t => voidTrade(t.dataset.kind, t.dataset.id),
   'trade-sets': t => { tdraft[t.dataset.kind].showSets = true; RENDER[t.dataset.kind](); },
   'buy-price-edit': () => { const D = tdraft.buy; if (D.locked) return; D.custom = true; RENDER.buy(); const p = $('#tab-buy input.tprice'); if (p) { p.focus(); p.select(); } },
+  'buy-sum': t => { buySumMode = t.dataset.m; RENDER.buy(); },
   'buy-price-reset': () => { const D = tdraft.buy; if (D.locked) return; D.custom = false; RENDER.buy(); },
   'price-step': t => {   // ปุ่ม − / + ข้างช่องราคา: ขยับทีละ 50 สตางค์ (ปัดให้ลงตัวที่ .00 / .50 ก่อน)
     const inp = t.parentNode.querySelector('input'); if (!inp || inp.disabled) return;
@@ -2134,10 +2175,10 @@ function renderRcv(g) {
       (admin ? gridTd(chk(s.id, 'ok', r.ok), 'text-align:center') + gridTd('<button class="btn small danger" data-action="rcv-del" data-g="' + g + '" data-id="' + s.id + '">ลบ</button>') : '') + '</tr>';
   }))) + '</div><div class="row" style="justify-content:flex-end"><button class="btn primary" data-action="rcv-save" data-g="' + g + '">บันทึก</button></div></div>';
   if (!people.length) html = html.replace('data-action="rcv-save"', 'hidden data-action="rcv-save"');
-  html += '<div class="card"><h3>✅ รับแล้ว เข้าสต๊อก (' + done.length + ' คน)</h3><div class="scroll">' + gridTable(['<tr>' + th('ชื่อ') + th('เล่ม') + (money ? th('ราคา') + th('ยอดโอน') + th('จ่ายแล้ว') : '') + th('ผู้บันทึก') + (admin ? th('ตกลง') : '') + th('') + '</tr>']
+  html += '<div class="card"><h3>✅ รับแล้ว เข้าสต๊อก (' + done.length + ' คน)</h3><div class="scroll">' + gridTable(['<tr>' + th('ชื่อ') + th('เล่ม') + (money ? th('ราคา') + (admin ? th('ออกเงิน') + (g === 'f' ? th('หัก') : '') : '') + th('ยอดโอน') + th('จ่ายแล้ว') : '') + th('ผู้บันทึก') + (admin ? th('ตกลง') : '') + th('') + '</tr>']
     .concat(done.map(s => {
       const x = state.trclose[rcvKey(rcvDraw, g, s.id)];
-      return '<tr>' + gridTd(esc(s.name) + (g === 'f' && s.bundle ? '<div class="hint">' + esc(s.bundle) + '</div>' : '')) + gridTd(fmt0(x.books), GRID_NUM) + (money ? gridTd(esc(x.price), GRID_NUM) + gridTd(s.special === 'pen' ? '–' : fmt(x.amount), GRID_NUM) + gridTd(s.special === 'pen' ? '–' : '<input type="checkbox" class="rcvpaid" data-g="' + g + '" data-id="' + s.id + '"' + (x.paid ? ' checked' : '') + ' style="width:22px;height:22px">' + (x.paid && x.paidTs ? '<div class="hint">' + dayLabel(dayKey(x.paidTs)) + '</div>' : ''), 'text-align:center') : '') + gridTd(esc(x.by)) +
+      return '<tr>' + gridTd(esc(s.name) + (g === 'f' && s.bundle ? '<div class="hint">' + esc(s.bundle) + '</div>' : '')) + gridTd(fmt0(x.books), GRID_NUM) + (money ? rcvDoneCells(g, s, x, admin) +gridTd(s.special === 'pen' ? '–' : '<input type="checkbox" class="rcvpaid" data-g="' + g + '" data-id="' + s.id + '"' + (x.paid ? ' checked' : '') + ' style="width:22px;height:22px">' + (x.paid && x.paidTs ? '<div class="hint">' + dayLabel(dayKey(x.paidTs)) + '</div>' : ''), 'text-align:center') : '') + gridTd(esc(x.by) + (money && x.priceBy ? '<div class="hint">ราคา: ' + esc(x.priceBy) + '</div>' : '')) +
         (admin ? gridTd('<input type="checkbox" class="rcvok" data-g="' + g + '" data-id="' + s.id + '"' + (x.ok ? ' checked' : '') + ' style="width:22px;height:22px">', 'text-align:center') : '') +
         gridTd('<button class="btn small" data-action="rcv-undo" data-g="' + g + '" data-id="' + s.id + '">แก้ไข</button>') + '</tr>';
     }))) + '</div><p class="hint">กด "แก้ไข" เพื่อย้ายกลับขึ้นไปในรายการรอรับ</p></div>';
@@ -2150,6 +2191,34 @@ function renderRcv(g) {
     '<label class="f">' + (g === 'f' ? 'กล่อง' : 'เล่ม') + '<input type="number" id="' + tab + 'Units" min="1" step="1" value="' + (g === 'f' ? 1 : 5) + '" style="width:90px"></label>' +
     '<button class="btn" data-action="rcv-add" data-g="' + g + '" style="align-self:flex-end">+ เพิ่ม</button></div></div>';
   $('#tab-' + tab).innerHTML = html;
+}
+// ตาราง "รับแล้ว": ผู้ดูแลใส่ราคาภายหลังได้เลย (คนรับของนับแค่จำนวน) บันทึกทันที ไม่ทับชื่อผู้ตรวจรับ
+function rcvDoneCells(g, s, x, admin) {
+  if (s.special === 'pen') return gridTd('–') + (admin ? gridTd('–') + (g === 'f' ? gridTd('–') : '') : '') + gridTd('–');
+  if (!admin) return gridTd(esc(x.price), GRID_NUM) + gridTd(fmt(x.amount), GRID_NUM);
+  const attr = f => ' class="rcvd" data-g="' + g + '" data-id="' + s.id + '" data-f="' + f + '"';
+  const inp = (f, w) => '<input type="number"' + attr(f) + ' min="0" step="any" inputmode="decimal" value="' + esc(x[f]) + '" style="width:' + w + 'px;text-align:right">';
+  return gridTd(inp('price', 70)) + gridTd('<select' + attr('own') + '><option value="0"' + (x.own ? '' : ' selected') + '>ร้านออก (โอนส่วนต่าง)</option><option value="1"' + (x.own ? ' selected' : '') + '>ออกเอง (โอนเต็ม)</option></select>') +
+    (g === 'f' ? gridTd(inp('less', 64)) : '') + gridTd('<b id="rd-' + g + s.id + '">' + fmt(x.amount) + '</b>', GRID_NUM);
+}
+function rcvDoneApply(g, s, patch) {
+  const key = rcvKey(rcvDraw, g, s.id), rec = Object.assign({}, state.trclose[key], patch, { ts: Date.now(), priceBy: userLabel(), priceTs: Date.now() });
+  rec.amount = rcvAmount(g, s, rec);
+  state.trclose[key] = rec; delete rcvDraft[g][s.id];
+  return rec;
+}
+function rcvDoneInput(t, commit) {
+  const g = t.dataset.g, s = state.sellers.find(x => x.id === t.dataset.id), f = t.dataset.f, x = state.trclose[rcvKey(rcvDraw, g, s.id)];
+  if (!x || !x.got || !isAdmin(currentUser)) return;
+  const v = f === 'own' ? t.value === '1' : t.value, out = $('#rd-' + g + s.id);
+  if (!commit) { out.textContent = fmt(rcvAmount(g, s, Object.assign({}, x, { [f]: v }))); return; }
+  if (String(x[f] == null ? '' : x[f]) === String(v)) return;
+  const rec = rcvDoneApply(g, s, { [f]: v });
+  if (f === 'own') s[g + 'Own'] = v;
+  if (!saveState()) return;
+  out.textContent = fmt(rec.amount);
+  $('#' + (g === 'q' ? 'rcvq' : 'rcvf') + 'Total').innerHTML = rcvTotalHtml(g);
+  if (x.paid) toast(x.name + ' ติ๊กจ่ายแล้วไว้ ยอดเปลี่ยน กรุณาตรวจอีกครั้ง', 5000);
 }
 function penText(sold) {
   if (sold === '' || sold == null) return 'ขายครบจะได้ <b>' + fmt(PEN.pay) + '</b> บาท';
@@ -2220,6 +2289,12 @@ function rcvPriceAll(g) {
   const v = $('#' + (g === 'q' ? 'rcvq' : 'rcvf') + 'All').value;
   if (!num(v)) { toast('กรุณาใส่ราคา'); return; }
   rcvPeople(g).forEach(s => { if (s.special === 'pen' || (state.trclose[rcvKey(rcvDraw, g, s.id)] || {}).got) return; const r = rcvRow(g, s); if (r.price === '') { r.price = v; rcvDraft[g][s.id] = r; } });
+  // คนที่รับแล้วแต่ยังไม่มีราคา: ผู้ดูแลยืนยันแล้วบันทึกเลย
+  const blank = !isAdmin(currentUser) ? [] : rcvPeople(g).filter(s => { const x = state.trclose[rcvKey(rcvDraw, g, s.id)]; return s.special !== 'pen' && x && x.got && !num(x.price); });
+  if (blank.length && confirm('ใส่ราคา ' + v + ' ให้คนที่รับแล้วแต่ยังไม่มีราคา ' + blank.length + ' คน และบันทึกเลย?')) {
+    blank.forEach(s => rcvDoneApply(g, s, { price: v }));
+    if (saveState()) toast('ใส่ราคาแล้ว ' + blank.length + ' คน');
+  }
   renderRcv(g);
 }
 function repRcvRows() {
@@ -2595,7 +2670,16 @@ function afterRemoteChange(force) {
   const a = document.activeElement, typing = !!(a && a.closest && a.closest('main') && /^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName));
   ['buy', 'sale'].forEach(k => { const D = tdraft[k]; if (D && D.id && !tradeList(k).some(r => r.id === D.id)) { tdraft[k] = null; if (currentTab === k) force = true; } });
   if (currentTab === 'bill') { if (force || !draft || draft.locked) RENDER.bill(); return; }
-  if (currentTab === 'buy' || currentTab === 'sale') { const D = tdraft[currentTab]; if (force || ((!D || D.locked) && !typing)) RENDER[currentTab](); return; }
+  if (currentTab === 'buy' || currentTab === 'sale') {
+    // บิลที่กำลังคีย์อยู่เก็บใน tdraft จึงวาดใหม่ได้โดยไม่หาย ; ถ้ากำลังพิมพ์หรือแก้ราคาวันนี้ค้างอยู่ อัปเดตแค่เลขลำดับ
+    const D = tdraft[currentTab], rateEdit = $$('#tab-' + currentTab + ' .trate').some(i => i.value !== i.defaultValue);
+    if (force || (!typing && !rateEdit)) RENDER[currentTab]();
+    else if (D && !D.id) {
+      const v = $('#tab-' + currentTab + ' .stat .v');
+      if (v) v.textContent = currentTab === 'buy' ? nextSeq('buy', 'day', dayKey(Date.now())) : nextSeq('sale', 'draw', currentDraw());
+    }
+    return;
+  }
   if (currentTab === 'sellers' && custEdit && !force) return;
   if (currentTab === 'stock' && !force && $$('#tab-stock input.money').some(i => i.value !== '')) return;
   if (force) { RENDER[currentTab](); return; }
@@ -2902,6 +2986,7 @@ const ACTIONS = {
   'quota-paid': t => quotaPaid(t.dataset.part),
   'lin-save': linSave,
   'rcv-save': t => rcvSave(t.dataset.g),
+  'sale-tier': t => setTier(t.dataset.tier),
   'rcv-set-all': t => rcvSetAll(t.dataset.g, t.dataset.set),
   'rcv-set-save': t => rcvSetSave(t.dataset.g),
   'rcv-undo': t => rcvUndo(t.dataset.g, t.dataset.id),
@@ -2989,6 +3074,7 @@ document.addEventListener('input', e => {
   const t = e.target;
   if (tradeInput(t)) return;
   if (t.classList.contains('rcv')) { rcvInput(t); return; }
+  if (t.classList.contains('rcvd')) { rcvDoneInput(t, false); return; }
   if (t.classList.contains('pop')) { popRefresh(state.sellers.find(x => x.id === t.dataset.id), t.dataset.g); return; }
   if (t.classList.contains('inbox')) { inInput(t); return; }
   if (t.classList.contains('lin')) { linDraft[t.dataset.part][+t.dataset.i][t.dataset.f] = t.value; linDirty = true; recalcLin(); return; }
@@ -3019,6 +3105,7 @@ document.addEventListener('change', e => {
   if (tradeChange(t)) return;
   if (t.id === 'repFrom' || t.id === 'repTo') { if (t.id === 'repFrom') repFrom = t.value; else repTo = t.value; RENDER.report(); return; }
   if (t.classList.contains('rcvc')) { rcvInput(t); return; }
+  if (t.classList.contains('rcvd')) { rcvDoneInput(t, true); return; }
   if (t.classList.contains('rcvok')) { rcvOk(t); return; }
   if (t.classList.contains('rcvpaid')) { rcvPaid(t); return; }
   if (t.classList.contains('popSel')) { popRefresh(state.sellers.find(x => x.id === t.dataset.id), t.dataset.g); return; }
