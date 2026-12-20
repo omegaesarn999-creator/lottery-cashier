@@ -237,12 +237,15 @@
     <button data-tab="history" data-mode="cashout">ประวัติบิล</button>
     <button data-tab="period" data-mode="cashout">สรุปงวด</button>
     <button data-tab="sale" data-mode="trade">ขาย</button>
-    <button data-tab="buy" data-mode="trade">รับซื้อ</button>
+    <button data-tab="rcvq" data-mode="trade">รับซื้อโควต้า</button>
+    <button data-tab="rcvf" data-mode="trade">รับซื้อเสรี</button>
+    <button data-tab="buy" data-mode="trade">รับซื้อทั่วไป</button>
     <button data-tab="salehist" data-mode="trade">ประวัติขาย</button>
     <button data-tab="buyhist" data-mode="trade">ประวัติรับซื้อ</button>
     <button data-tab="stock" data-mode="trade">ปิดยอด / สต๊อก</button>
     <button data-tab="sellers" data-mode="trade">รายชื่อลูกค้า</button>
-    <button data-tab="intake" data-mode="trade">รับของเข้า</button>
+    <button data-tab="intake" data-mode="trade">รับของน้องหลิน</button>
+    <button data-tab="report" data-mode="trade">ดูย้อนหลัง</button>
     <button data-tab="linbill" data-mode="trade">บิลน้องหลิน</button>
     <button data-tab="settings">ตั้งค่า</button>
   </nav>
@@ -271,6 +274,9 @@
   <section id="tab-sellers" hidden></section>
   <section id="tab-intake" hidden></section>
   <section id="tab-linbill" hidden></section>
+  <section id="tab-rcvq" hidden></section>
+  <section id="tab-rcvf" hidden></section>
+  <section id="tab-report" hidden></section>
   <section id="tab-settings" hidden></section>
 </main>
 
@@ -442,10 +448,10 @@ function setMode(m) {
 }
 // สิทธิ์การใช้งานตามหน้าที่ (ผู้ดูแลเห็นทุกแท็บ ; ไม่ได้กำหนดหน้าที่ = ทุกแท็บเหมือนเดิม)
 const ROLES = {
-  intake: { label: 'รับของเข้า + ขายหน้าร้าน', tabs: ['sale', 'buy', 'salehist', 'buyhist', 'stock', 'sellers', 'intake'] },
+  intake: { label: 'รับของเข้า + ขายหน้าร้าน', tabs: ['sale', 'buy', 'salehist', 'buyhist', 'stock', 'sellers', 'intake', 'report', 'rcvq', 'rcvf'] },
   record: { label: 'จดการขาย (เงินสด/โอน)', tabs: ['sale', 'salehist'] },
   cashout: { label: 'รับขึ้นเงิน', tabs: ['bill', 'cash', 'history', 'period'] },
-  parents: { label: 'รับขึ้นเงิน + รับซื้อสลาก', tabs: ['bill', 'cash', 'history', 'period', 'buy', 'buyhist', 'sellers'] }
+  parents: { label: 'รับขึ้นเงิน + รับซื้อสลาก', tabs: ['bill', 'cash', 'history', 'period', 'buy', 'buyhist', 'sellers', 'rcvq', 'rcvf'] }
 };
 const ADMIN_TABS = ['linbill'];   // เรื่องเงินของเจ้าของร้าน
 function canTab(name) {
@@ -605,7 +611,7 @@ function signup() {
 }
 function logout() {
   if (((draft && draftHasWork()) || tradeHasWork()) && !confirm('มีฟอร์มที่ยังไม่ได้เซฟ (ออกบิล / รับซื้อ / ขาย) ต้องการออกจากระบบหรือไม่?')) return;
-  localStorage.removeItem(SESSION_KEY); draft = null; tdraft.buy = tdraft.sale = null; linDraft = null; linDirty = false; inDrafts = {}; closeSheet();
+  localStorage.removeItem(SESSION_KEY); draft = null; tdraft.buy = tdraft.sale = null; linDraft = null; linDirty = false; inDrafts = {}; rcvDraft = { q: {}, f: {} }; closeSheet();
   line = {}; saveLine();   // คนถัดไปที่ใช้เครื่องนี้ต้องเข้าด้วย LINE ของตัวเอง
   applyAuth();
 }
@@ -1481,7 +1487,7 @@ function renderSaleHist() {
 function allDraws() {
   const set = new Set([currentDraw()]);
   state.buys.forEach(r => set.add(drawOf(r))); state.sales.forEach(r => set.add(drawOf(r)));
-  Object.keys(state.trclose).forEach(k => { if (k.indexOf('in:') === 0) set.add(k.split(':')[1]); });
+  Object.keys(state.trclose).forEach(k => { if (k.indexOf('in:') === 0 || k.indexOf('rcv:') === 0) set.add(k.split(':')[1]); });
   return Array.from(set).sort().reverse();
 }
 
@@ -1509,6 +1515,10 @@ function stockData(draw) {
   const rows = [{ key: 'books', name: 'สลากเดี่ยว (กล่อง · ก้อน · เล่ม)', unit: 'เล่ม', in: rb.reduce((a, r) => a + recBooks(r), 0), out: rs.reduce((a, r) => a + recBooks(r), 0),
     note: Object.keys(BUY_SRC).map(k => { const l = rb.filter(r => srcOf(r) === k); return l.length ? 'รับ' + (k === 'po' ? 'จาก ปณ/ต่างจังหวัด' : 'หน้าร้าน') + ': ' + detail(l) : ''; }).filter(Boolean).join('<br>') +
       (rb.length ? '<br>' : 'รับ: –<br>') + 'ขาย: ' + detail(rs) }];
+  [['q', 'โควต้า'], ['f', 'เสรีบ้าน']].forEach(([g, label]) => {
+    const n = trItems('rcv:' + draw + ':' + g + ':').reduce((a, x) => a + (x.r.got ? x.r.books : 0), 0);
+    if (n) { rows[0].in += n; rows[0].note = 'รับ' + label + ': ' + fmt0(n) + ' เล่ม<br>' + rows[0].note; }
+  });
   const got = inBooks(inBoxes(draw));
   if (got) { rows[0].in += got; rows[0].note = 'รับของเข้า ปณ: ' + fmt0(got) + ' เล่ม<br>' + rows[0].note; }
   SET_SIZES.forEach(n => {
@@ -1628,9 +1638,12 @@ function printClose() {
 
 // ----- รายชื่อลูกค้า (คนนำมาขาย / ลูกค้าที่ซื้อ) -----
 let custType = 'seller', custEdit = null;
+let custGroup = 'q';   // คนนำมาขาย แยกหน้า: q = โควต้า, f = เสรี, o = ทั่วไป
+const inGroup = (s, g) => (g === 'o' ? s.q == null && s.f == null : s[g] != null);
+const groupBtn = (t, g, label) => '<button class="btn' + (t === 'seller' && custGroup === g ? ' primary' : '') + '" data-action="cust-grp" data-grp="' + g + '">' + label + ' (' + activeCust('seller').filter(s => inGroup(s, g)).length + ')</button>';
 function custSegHtml(t) {
   return '<h2>รายชื่อลูกค้า</h2><div class="seg" style="margin-bottom:12px">' +
-    '<button class="btn' + (t === 'seller' ? ' primary' : '') + '" data-action="cust-type" data-t="seller">คนนำมาขายให้ร้าน (' + activeCust('seller').length + ')</button>' +
+    groupBtn(t, 'q', 'โควต้า') + groupBtn(t, 'f', 'เสรี') + groupBtn(t, 'o', 'ทั่วไป') +
     '<button class="btn' + (t === 'buyer' ? ' primary' : '') + '" data-action="cust-type" data-t="buyer">ลูกค้าที่ซื้อ (' + activeCust('buyer').length + ')</button>' +
     '<button class="btn' + (t === 'po' ? ' primary' : '') + '" data-action="cust-type" data-t="po">แหล่ง ปณ (' + poList().length + ')</button></div>';
 }
@@ -1649,6 +1662,14 @@ function renderPoList() {   // รายการ ปณ ที่ร้าน�
     '<p class="hint">"รับจากต่างจังหวัด / ต่างอำเภอ" มีให้เลือกเสมอ และใส่ชื่อคนหรือที่มาได้ตอนรับซื้อ · ลบแหล่งแล้ว บิลเก่ายังอยู่ตามเดิม</p></div>';
 }
 RENDER.sellers = function () {
+  renderSellersList();
+  if (custType !== 'seller' || custGroup === 'o') return;
+  const tab = custGroup === 'q' ? 'rcvq' : 'rcvf', name = custGroup === 'q' ? 'รับซื้อโควต้า' : 'รับซื้อเสรี';
+  const add = $('#slName') && $('#slName').closest('.card');
+  if (add) add.innerHTML = '<button class="btn primary" data-action="grp-go" data-to="' + tab + '">ไปหน้า' + name + ' (เพิ่มคน / รับของ)</button>';
+  $$('#tab-sellers [data-action="cust-buy"]').forEach(x => { x.dataset.action = 'grp-go'; x.dataset.to = tab; });
+};
+function renderSellersList() {
   if (custType === 'po') { renderPoList(); return; }
   const t = custType, stat = new Map();
   (t === 'seller' ? state.buys : state.sales).forEach(r => {
@@ -1657,7 +1678,8 @@ RENDER.sellers = function () {
     if (!id) return;
     const x = stat.get(id) || { n: 0, total: 0, last: 0 }; x.n++; x.total += (t === 'seller' ? r.total : r.net); x.last = Math.max(x.last, r.ts); stat.set(id, x);
   });
-  const list = activeCust(t);
+  const grouped = t === 'seller' && custGroup !== 'o';
+  const list = activeCust(t).filter(s => t !== 'seller' || inGroup(s, custGroup));
   $('#tab-sellers').innerHTML = custSegHtml(t) +
     '<div class="card"><h3>เพิ่ม' + (t === 'seller' ? 'คนนำมาขาย' : 'ลูกค้าที่ซื้อ') + '</h3><div class="row">' +
     '<label class="f" style="flex:2;min-width:180px">ชื่อ<input type="text" id="slName" maxlength="60" autocomplete="off"></label>' +
@@ -1679,7 +1701,7 @@ RENDER.sellers = function () {
         '<button class="btn small danger" data-action="cust-del" data-id="' + esc(s.id) + '">ลบ</button></td></tr>';
     }).join('') || '<tr><td colspan="7" class="c hint">ยังไม่มีรายชื่อ — เพิ่มชื่อด้านบน</td></tr>') +
     '</table></div><p class="hint">ลบชื่อแล้ว บิลเก่าของลูกค้าคนนั้นยังอยู่ในประวัติตามเดิม</p></div>';
-};
+}
 function custSave(t) {
   const tr = t.closest('tr'), s = CUST_LIST(custType).find(x => x.id === tr.dataset.id); if (!s) return;
   const name = $('.seName', tr).value.trim();
@@ -1804,7 +1826,7 @@ function tradeInput(t) {   // คืน true ถ้าเป็นช่อง�
   return false;
 }
 function tradeChange(t) {
-  if (t.id === 'buySeller') { tdraft.buy.sellerId = t.value; const q = $('#tab-buy input.tqty'); if (t.value && q) q.focus(); return true; }
+  if (t.id === 'buySeller') { const who = state.sellers.find(x => x.id === t.value); if (who && (who.q != null || who.f != null)) { tdraft.buy.sellerId = ''; t.value = ''; rcvPopup(who); return true; } tdraft.buy.sellerId = t.value; const q = $('#tab-buy input.tqty'); if (t.value && q) q.focus(); return true; }
   if (t.id === 'buyPoSrc') {   // ต่างจังหวัด/ต่างอำเภอ ต้องมีช่องใส่ที่มา: วาดฟอร์มใหม่ แล้วไปช่องถัดไป
     const D = tdraft.buy; D.poSrc = t.value; RENDER.buy();
     const nx = $(FAR_SRC.includes(D.poSrc) ? '#buyPoFrom' : '#tab-buy input.tqty'); if (D.poSrc && nx) nx.focus(); return true;
@@ -1965,7 +1987,7 @@ RENDER.linbill = function () {
     linDraft.bottom.map((r, i) => '<tr><td>' + inp('bottom', i, 'label', r.label, '170px') + '</td><td class="n">' + inp('bottom', i, 'amt', r.amt, '130px') + '</td></tr>').join('') +
     '<tr><th>รวม</th><th class="n" id="linBottom"></th></tr></table>' +
     '<button class="btn small" data-action="lin-add-bottom" style="margin-top:8px">+ เพิ่มรายการ</button></div>' +
-    '<div id="linResult"></div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" data-action="lin-fill">ดึงจำนวนจากหน้ารับของ</button><button class="btn primary" data-action="lin-save">บันทึกบิลงวดนี้</button></div>';
+    '<div id="linResult"></div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" data-action="lin-view">ดูหน้าสรุป / พิมพ์</button><button class="btn" data-action="lin-fill">ดึงจำนวนจากหน้ารับของ</button><button class="btn primary" data-action="lin-save">บันทึกบิลงวดนี้</button></div>';
   recalcLin();
 };
 function linSave() {
@@ -1974,6 +1996,221 @@ function linSave() {
   if (saveState()) { linDirty = false; RENDER.linbill(); toast('บันทึกบิลน้องหลิน ' + drawLabel(linDraw) + ' แล้ว'); }
 }
 
+/* ===================== หน้าสรุปบิลน้องหลิน (มีเส้นตาราง) ===================== */
+const gridTd = (v, extra, tag) => '<' + (tag || 'td') + ' style="border:1px solid #444;padding:4px 6px;' + (extra || '') + '">' + v + '</' + (tag || 'td') + '>';
+const gridTable = rows => '<table style="width:100%;border-collapse:collapse;font-size:13px;margin-bottom:10px">' + rows.join('') + '</table>';
+const GRID_HEAD = 'background:#e8edf3;-webkit-print-color-adjust:exact;print-color-adjust:exact;', GRID_NUM = 'text-align:right;white-space:nowrap;';
+function linSummaryHtml(d, draw) {
+  const t = linTotals(d), head = names => '<tr>' + names.map((n, i) => gridTd(n, GRID_HEAD + (i ? GRID_NUM : ''), 'th')).join('') + '</tr>';
+  const total = (label, v, span) => '<tr><th colspan="' + span + '" style="border:1px solid #444;padding:4px 6px;' + GRID_HEAD + 'text-align:left">' + label + '</th>' + gridTd(fmt(v), GRID_HEAD + GRID_NUM, 'th') + '</tr>';
+  return '<h1>สรุปบิลน้องหลิน</h1><div class="sub">' + drawLabel(draw) + '</div>' +
+    gridTable([head(['รายการ', 'กล่อง', 'เล่ม', 'ราคา', 'ยอดเงิน'])].concat(
+      d.top.filter(r => num(r.boxes)).map(r => '<tr>' + gridTd(esc(r.label)) + gridTd(fmt0(num(r.boxes)), GRID_NUM) + gridTd(fmt0(num(r.boxes) * num(r.per)), GRID_NUM) +
+        gridTd(fmt0(num(r.price)), GRID_NUM) + gridTd(fmt0(linSum(r)), GRID_NUM) + '</tr>'),
+      ['<tr>' + gridTd('<b>รวม</b>', GRID_HEAD) + gridTd('', GRID_HEAD) + gridTd('<b>' + fmt0(t.books) + '</b>', GRID_HEAD + GRID_NUM) + gridTd('', GRID_HEAD) + gridTd('<b>' + fmt(t.top) + '</b>', GRID_HEAD + GRID_NUM) + '</tr>'])) +
+    gridTable([head(['ยอดหักลบ', 'จำนวนเงิน'])].concat(
+      d.bottom.filter(r => num(r.amt)).map(r => '<tr>' + gridTd(esc(r.label)) + gridTd(fmt(num(r.amt)), GRID_NUM) + '</tr>'), [total('รวมยอดหัก', t.bottom, 1)])) +
+    '<div style="-webkit-print-color-adjust:exact;print-color-adjust:exact">' + linResultHtml(t.net) + '</div>';
+}
+
+/* ===================== ดูย้อนหลังตามช่วงวันที่ ===================== */
+let repFrom = '', repTo = '';
+const trItems = prefix => Object.keys(state.trclose).filter(k => k.indexOf(prefix) === 0).map(k => ({ key: k, r: state.trclose[k] }));
+const inRange = day => (!repFrom || day >= repFrom) && (!repTo || day <= repTo);
+function repGoods() {
+  return trItems('in:').map(x => { const [, draw, id] = x.key.split(':'); return Object.assign({ draw, source: (IN_SOURCES.find(s => s.id === id) || { name: id }).name }, x.r); })
+    .filter(x => inRange(x.date)).sort((a, b) => b.date.localeCompare(a.date) || a.source.localeCompare(b.source, 'th'));
+}
+const repLin = () => trItems('lin:').map(x => ({ draw: x.key.slice(4), r: x.r })).filter(x => inRange(x.draw)).sort((a, b) => b.draw.localeCompare(a.draw));
+const repQuota = () => trItems('quota:').map(x => {
+  const [y, m, half] = x.key.slice(6).split('-').map(Number);
+  return { day: y + '-' + pad(m) + '-' + pad(half === 1 ? 12 : m === 2 ? 25 : 27), r: x.r };
+}).filter(x => inRange(x.day)).sort((a, b) => b.day.localeCompare(a.day));
+RENDER.report = function () {
+  if (!repTo) { const n = new Date(); repFrom = ymd(n.getFullYear(), n.getMonth() - 1, 1); repTo = [dayKey(Date.now()), currentDraw()].sort().pop(); }
+  const head = a => '<tr>' + a.map(n => gridTd(n, GRID_HEAD, 'th')).join('') + '</tr>';
+  const none = n => '<tr><td colspan="' + n + '" style="border:1px solid #444;padding:8px;text-align:center" class="hint">ไม่มีข้อมูลในช่วงนี้</td></tr>';
+  const card = (title, rows) => '<div class="card"><h3>' + title + '</h3><div class="scroll">' + gridTable(rows) + '</div></div>';
+  const goods = repGoods(), sum = goods.reduce((a, g) => { a.boxes += g.boxes; a.dbl += g.dbl; return a; }, { boxes: 0, dbl: 0 });
+  let html = '<h2>ดูย้อนหลัง</h2><div class="card"><div class="row">' +
+    '<label class="f">ตั้งแต่วันที่<input type="date" id="repFrom" value="' + repFrom + '"></label>' +
+    '<label class="f">ถึงวันที่<input type="date" id="repTo" value="' + repTo + '"></label></div></div>' +
+    card('การรับของเข้า', [head(['วันที่รับ', 'งวด', 'แหล่ง', 'กล่อง', 'เบิ้ล', 'เล่ม', 'ผู้บันทึก'])].concat(
+      goods.length ? goods.map(g => '<tr>' + gridTd(dayLabel(g.date)) + gridTd(dayLabel(g.draw)) + gridTd(esc(g.source)) + gridTd(fmt0(g.boxes), GRID_NUM) + gridTd(fmt0(g.dbl), GRID_NUM) + gridTd(fmt0(inBooks(g)), GRID_NUM) + gridTd(esc(g.by)) + '</tr>')
+        .concat('<tr>' + gridTd('<b>รวม</b>') + gridTd('') + gridTd('') + gridTd('<b>' + fmt0(sum.boxes) + '</b>', GRID_NUM) + gridTd('<b>' + fmt0(sum.dbl) + '</b>', GRID_NUM) + gridTd('<b>' + fmt0(inBooks(sum)) + '</b>', GRID_NUM) + gridTd('') + '</tr>') : [none(7)]));
+  if (isAdmin(currentUser)) {   // เรื่องเงิน เฉพาะผู้ดูแล
+    const lin = repLin(), quota = repQuota();
+    const paid = (r, k) => r[k] ? '✅ ' + fmtDT(r[k + 'Ts']) + '<br>' + esc(r[k + 'By']) : '<span style="color:#c62828">ยังไม่บันทึก</span>';
+    const rc = repRcvRows(); html += card('รับโควต้า / เสรีบ้าน รายคน', [head(['วันที่', 'ประเภท', 'ชื่อ', 'เล่ม', 'ราคา', 'ยอดโอน', 'ตกลง', 'ผู้บันทึก'])].concat(rc.length ? rc.map(x => '<tr>' + gridTd(dayLabel(x.date)) + gridTd(x.g === 'q' ? 'โควต้า' : 'เสรี') + gridTd(esc(x.name)) + gridTd(fmt0(x.books), GRID_NUM) + gridTd(esc(x.price), GRID_NUM) + gridTd(fmt(x.amount), GRID_NUM) + gridTd(x.ok ? '✅' : '') + gridTd(esc(x.by)) + '</tr>').concat('<tr>' + gridTd('<b>รวม</b>') + gridTd('') + gridTd('') + gridTd('<b>' + fmt0(rc.reduce((a, x) => a + x.books, 0)) + '</b>', GRID_NUM) + gridTd('') + gridTd('<b>' + fmt(rc.reduce((a, x) => a + x.amount, 0)) + '</b>', GRID_NUM) + gridTd('') + gridTd('') + '</tr>') : [none(8)]));
+    html += card('บิลน้องหลิน', [head(['งวด', 'ยอดต้องจ่าย', 'ยอดหัก', 'สรุป', ''])].concat(lin.length ? lin.map(x => {
+      const t = linTotals(x.r);
+      return '<tr>' + gridTd(dayLabel(x.draw)) + gridTd(fmt(t.top), GRID_NUM) + gridTd(fmt(t.bottom), GRID_NUM) +
+        gridTd((t.net > 0 ? 'อาร์ทจ่าย ' : t.net < 0 ? 'น้องหลินจ่าย ' : '') + fmt(Math.abs(t.net)), 'font-weight:700;color:' + (t.net > 0 ? '#c62828' : t.net < 0 ? '#1565c0' : '#555') + ';' + GRID_NUM) +
+        gridTd('<button class="btn small" data-action="lin-view" data-draw="' + x.draw + '">ดูสรุป</button>') + '</tr>';
+    }) : [none(5)])) +
+    card('การจ่ายค่าโควต้า', [head(['รอบ', 'จ่ายธนาคาร', 'โอนอาเจ็ก'])].concat(quota.length ? quota.map(x => '<tr>' + gridTd(dayLabel(x.day)) + gridTd(paid(x.r, 'bank')) + gridTd(paid(x.r, 'ajek')) + '</tr>') : [none(3)]));
+  }
+  $('#tab-report').innerHTML = html;
+};
+
+/* ===================== รับของตามรายชื่อ: โควต้า (เล่ม) / เสรีบ้าน (กล่องละ 3 เล่ม) ===================== */
+// รายชื่อ = state.sellers ที่มีช่อง q (โควต้า) หรือ f (เสรี) ; บันทึกรายคนต่องวด state.trclose['rcv:งวด:กลุ่ม:รหัสคน']
+const QUOTA_COST = 70.4;
+const PEN = { full: 2000, pay: 152000, perMissing: 80 };   // สลากพิเศษเพ็ญนภา: ขายครบ 2,000 ใบ โอนให้ร้าน 152,000 ; ขาดใบละ 80
+let rcvDraw = null, rcvDraft = { q: {}, f: {} };
+const rcvKey = (draw, g, id) => 'rcv:' + draw + ':' + g + ':' + id;
+const rcvPeople = g => state.sellers.filter(s => !s.del && s[g] != null).sort((a, b) => a.ts - b.ts);
+const rcvSeeMoney = () => isAdmin(currentUser) || currentUser.role === 'parents';
+const rcvUnit = (s, g) => (g === 'f' ? 'กล่อง' : s.qUnit || 'เล่ม');
+function rcvRow(g, s) {
+  const saved = state.trclose[rcvKey(rcvDraw, g, s.id)];
+  return rcvDraft[g][s.id] || Object.assign({ got: false, units: s[g], dbl: '', price: '', less: '', own: !!s[g + 'Own'], ok: false, sold: '' }, saved);
+}
+function rcvBooks(g, s, r) {
+  if (g === 'f') return (num(r.units) + num(r.dbl)) * 3;
+  return num(r.units) * (s.qUnit === 'ก้อน' ? 2 : 1);
+}
+// ยอดโอนให้เจ้าของ: ร้านออกเงินให้ = ส่วนต่างจากทุน 70.40 ; เจ้าของออกเอง = ราคาเต็ม ; แล้วหักค่าต่างๆ
+function rcvAmount(g, s, r) {
+  if (s.special === 'pen' || !num(r.price)) return 0;
+  return round2((num(r.price) - (r.own ? 0 : QUOTA_COST)) * rcvBooks(g, s, r) * 100 - num(r.less));
+}
+function rcvTotals(g) {
+  return rcvPeople(g).reduce((a, s) => { const r = rcvRow(g, s); if (r.got) { a.n++; a.books += rcvBooks(g, s, r); a.money += rcvAmount(g, s, r); } return a; }, { n: 0, books: 0, money: 0 });
+}
+function rcvTotalHtml(g) {
+  const t = rcvTotals(g);
+  return 'รับแล้ว <b>' + t.n + ' คน</b> · <b>' + fmt0(t.books) + ' เล่ม</b>' + (rcvSeeMoney() ? ' · ยอดโอนรวม <b>' + fmt(t.money) + ' บาท</b>' : '');
+}
+function renderRcv(g) {
+  if (!rcvDraw) rcvDraw = currentDraw();
+  const money = rcvSeeMoney(), admin = isAdmin(currentUser), tab = g === 'q' ? 'rcvq' : 'rcvf';
+  const draws = Array.from(new Set(allDraws().concat(rcvDraw))).sort().reverse();
+  const inp = (id, f, v, w) => '<input type="number" class="rcv" data-g="' + g + '" data-id="' + id + '" data-f="' + f + '" min="0" step="any" inputmode="decimal" value="' + esc(v) + '" style="width:' + w + 'px;text-align:right">';
+  const chk = (id, f, v) => '<input type="checkbox" class="rcvc" data-g="' + g + '" data-id="' + id + '" data-f="' + f + '"' + (v ? ' checked' : '') + ' style="width:22px;height:22px">';
+  const th = a => gridTd(a, GRID_HEAD, 'th');
+  const people = rcvPeople(g), pen = people.find(s => s.special === 'pen');
+  let html = '<h2>' + (g === 'q' ? 'รับซื้อโควต้า' : 'รับซื้อเสรี (กล่องละ 3 เล่ม)') + '</h2>' + cloudNoteHtml() +
+    '<div class="card"><div class="row"><label class="f">งวด<select class="rcvDraw">' + draws.map(k => '<option value="' + k + '"' + (k === rcvDraw ? ' selected' : '') + '>' + drawLabel(k) + '</option>').join('') + '</select></label>' +
+    (money ? '<label class="f">ราคารับเข้าเท่ากันหลายคน<input type="number" id="' + tab + 'All" step="any" inputmode="decimal" style="width:110px"></label><button class="btn" data-action="rcv-price-all" data-g="' + g + '" style="align-self:flex-end">ใส่ช่องที่ว่าง</button>' : '') +
+    '</div><p id="' + tab + 'Total">' + rcvTotalHtml(g) + '</p></div>';
+  html += '<div class="card"><div class="scroll">' + gridTable(['<tr>' + th('รับแล้ว') + th('ชื่อ') + th(g === 'f' ? 'กล่อง' : 'จำนวน') + (g === 'f' ? th('เบิ้ล') : '') + th('เล่ม') +
+    (money ? th('ราคา') + th('ออกเงิน') + th('หัก') + th('ยอดโอน') : '') + (admin ? th('ตกลง') + th('') : '') + '</tr>'].concat(people.map(s => {
+    const r = rcvRow(g, s), special = s.special === 'pen';
+    return '<tr>' + gridTd(chk(s.id, 'got', r.got), 'text-align:center') + gridTd(esc(s.name) + (special ? ' <span class="hint">(พิเศษ)</span>' : '')) +
+      gridTd(inp(s.id, 'units', r.units, 60) + ' ' + rcvUnit(s, g)) + (g === 'f' ? gridTd(inp(s.id, 'dbl', r.dbl, 56)) : '') +
+      gridTd('<span id="rb-' + g + s.id + '">' + fmt0(rcvBooks(g, s, r)) + '</span>', GRID_NUM) +
+      (money ? (special ? '<td colspan="4" style="border:1px solid #444;padding:4px 6px" class="hint">คิดยอดด้านล่าง</td>'
+        : gridTd(inp(s.id, 'price', r.price, 70)) + gridTd('<select class="rcvc" data-g="' + g + '" data-id="' + s.id + '" data-f="own"><option value="0"' + (r.own ? '' : ' selected') + '>ร้านออก (โอนส่วนต่าง)</option><option value="1"' + (r.own ? ' selected' : '') + '>ออกเอง (โอนเต็ม)</option></select>') +
+          gridTd(inp(s.id, 'less', r.less, 64)) + gridTd('<b id="ra-' + g + s.id + '">' + fmt(rcvAmount(g, s, r)) + '</b>', GRID_NUM)) : '') +
+      (admin ? gridTd(chk(s.id, 'ok', r.ok), 'text-align:center') + gridTd('<button class="btn small danger" data-action="rcv-del" data-g="' + g + '" data-id="' + s.id + '">ลบ</button>') : '') + '</tr>';
+  }))) + '</div><div class="row" style="justify-content:flex-end"><button class="btn primary" data-action="rcv-save" data-g="' + g + '">บันทึก</button></div></div>';
+  if (pen && admin) {
+    const r = rcvRow(g, pen);
+    html += '<div class="card"><h3>ยอดที่' + esc(pen.name) + 'โอนให้ร้าน</h3><label class="f">ขายได้กี่ใบ (ครบ ' + fmt0(PEN.full) + ')' + inp(pen.id, 'sold', r.sold, 110) + '</label><p id="penResult">' + penText(r.sold) + '</p></div>';
+  }
+  html += '<div class="card"><h3>เพิ่มคน</h3><div class="row"><label class="f">ชื่อ<input type="text" id="' + tab + 'Name" maxlength="40" autocomplete="off"></label>' +
+    '<label class="f">' + (g === 'f' ? 'กล่อง' : 'เล่ม') + '<input type="number" id="' + tab + 'Units" min="1" step="1" value="' + (g === 'f' ? 1 : 5) + '" style="width:90px"></label>' +
+    '<button class="btn" data-action="rcv-add" data-g="' + g + '" style="align-self:flex-end">+ เพิ่ม</button></div></div>';
+  $('#tab-' + tab).innerHTML = html;
+}
+function penText(sold) {
+  if (sold === '' || sold == null) return 'ขายครบจะได้ <b>' + fmt(PEN.pay) + '</b> บาท';
+  const miss = Math.max(0, PEN.full - num(sold));
+  return 'ขาด ' + fmt0(miss) + ' ใบ หัก ' + fmt(miss * PEN.perMissing) + ' · ได้รับ <b>' + fmt(PEN.pay - miss * PEN.perMissing) + '</b> บาท';
+}
+RENDER.rcvq = () => renderRcv('q');
+RENDER.rcvf = () => renderRcv('f');
+function rcvInput(t) {   // ช่องกรอก / ติ๊กของตารางรับของ
+  const g = t.dataset.g, s = state.sellers.find(x => x.id === t.dataset.id), f = t.dataset.f;
+  const r = rcvDraft[g][s.id] = rcvRow(g, s);
+  r[f] = t.type === 'checkbox' ? t.checked : f === 'own' ? t.value === '1' : t.value;
+  if (t.tagName === 'INPUT' && t.type !== 'checkbox' && f !== 'sold') { r.got = true; const c = $('input[data-f="got"]', t.closest('tr')); if (c) c.checked = true; }
+  const b = $('#rb-' + g + s.id), a = $('#ra-' + g + s.id), tab = g === 'q' ? 'rcvq' : 'rcvf';
+  if (b) b.textContent = fmt0(rcvBooks(g, s, r));
+  if (a) a.textContent = fmt(rcvAmount(g, s, r));
+  if (f === 'sold') $('#penResult').innerHTML = penText(r.sold);
+  $('#' + tab + 'Total').innerHTML = rcvTotalHtml(g);
+}
+function rcvSave(g) {
+  const ids = Object.keys(rcvDraft[g]);
+  if (!ids.length) { toast('ยังไม่มีอะไรเปลี่ยน'); return; }
+  if (ids.some(id => g === 'f' && num(rcvDraft[g][id].dbl) > num(rcvDraft[g][id].units))) { toast('จำนวนเบิ้ลมากกว่าจำนวนกล่อง'); return; }
+  ids.forEach(id => {
+    const s = state.sellers.find(x => x.id === id), r = rcvDraft[g][id], key = rcvKey(rcvDraw, g, id), old = state.trclose[key];
+    if (!s) return;
+    state.trclose[key] = Object.assign({}, r, { name: s.name, books: rcvBooks(g, s, r), amount: rcvAmount(g, s, r), date: old ? old.date : dayKey(Date.now()), ts: Date.now(), by: userLabel() });
+    s[g] = num(r.units); s[g + 'Own'] = r.own;   // จำไว้ใช้งวดต่อไป
+  });
+  if (saveState()) { rcvDraft[g] = {}; renderRcv(g); toast('บันทึกแล้ว ' + ids.length + ' คน'); }
+}
+function rcvAdd(g) {
+  const tab = g === 'q' ? 'rcvq' : 'rcvf', name = $('#' + tab + 'Name').value.trim(), units = Math.max(1, Math.floor(num($('#' + tab + 'Units').value)));
+  if (!name) { toast('กรุณาใส่ชื่อ'); return; }
+  let s = state.sellers.find(x => !x.del && sameName(x.name, name));
+  if (s && s[g] != null) { toast('มีชื่อ "' + name + '" ในรายการนี้แล้ว'); return; }
+  if (!s) s = addCust('seller', name, '', g === 'q' ? 'โควต้า' : 'เสรี บ้าน', true);
+  if (!s) return;
+  s[g] = units; s[g + 'Own'] = false;
+  if (saveState()) { renderRcv(g); toast('เพิ่ม ' + name + ' แล้ว'); }
+}
+function rcvDel(g, id) {
+  const s = state.sellers.find(x => x.id === id);
+  if (!s || !isAdmin(currentUser) || !confirm('เอา ' + s.name + ' ออกจากรายชื่อ' + (g === 'q' ? 'โควต้า' : 'เสรี') + '? (ประวัติที่บันทึกไว้ยังอยู่)')) return;
+  s[g] = null; delete rcvDraft[g][id];
+  if (saveState()) renderRcv(g);
+}
+function rcvPriceAll(g) {
+  const v = $('#' + (g === 'q' ? 'rcvq' : 'rcvf') + 'All').value;
+  if (!num(v)) { toast('กรุณาใส่ราคา'); return; }
+  rcvPeople(g).forEach(s => { if (s.special === 'pen') return; const r = rcvRow(g, s); if (r.price === '') { r.price = v; rcvDraft[g][s.id] = r; } });
+  renderRcv(g);
+}
+function repRcvRows() {
+  return trItems('rcv:').map(x => Object.assign({ g: x.key.split(':')[2] }, x.r)).filter(x => x.got && inRange(x.date))
+    .sort((a, b) => b.date.localeCompare(a.date) || a.g.localeCompare(b.g));
+}
+
+// ----- หน้าต่างเด้งในหน้ารับซื้อ: เลือกคนโควต้า/เสรีบ้านแล้วบอกจำนวนทันที (บันทึกรายการเดียวกับแท็บรับโควต้า/เสรีบ้าน) -----
+function popCalc(s, g) {
+  const box = $('#sheet [data-pop="' + g + '"]'), val = f => { const el = $('[data-f="' + f + '"]', box); return el ? el.value : null; };
+  const saved = state.trclose[rcvKey(currentDraw(), g, s.id)] || {};
+  const r = Object.assign({ units: s[g], dbl: '', price: '', less: '', own: !!s[g + 'Own'], ok: false, sold: '' }, saved);
+  ['units', 'dbl', 'price', 'less'].forEach(f => { if (val(f) != null) r[f] = val(f); });
+  if (val('own') != null) r.own = val('own') === '1';
+  return r;
+}
+function popRefresh(s, g) {
+  const r = popCalc(s, g), box = $('#sheet [data-pop="' + g + '"]');
+  $('.popBooks', box).textContent = fmt0(rcvBooks(g, s, r));
+  const a = $('.popAmt', box); if (a) a.textContent = fmt(rcvAmount(g, s, r));
+}
+function rcvPopup(s) {
+  const money = rcvSeeMoney();
+  openSheet('<h1>' + esc(s.name) + '</h1><div class="sub">' + drawLabel(currentDraw()) + '</div>' + ['q', 'f'].filter(g => s[g] != null).map(g => {
+    const saved = state.trclose[rcvKey(currentDraw(), g, s.id)], r = Object.assign({ units: s[g], dbl: '', price: '', less: '', own: !!s[g + 'Own'] }, saved);
+    const unit = rcvUnit(s, g), pen = s.special === 'pen';
+    const inp = (f, label, v) => '<label class="f">' + label + '<input type="number" class="pop" data-id="' + s.id + '" data-g="' + g + '" data-f="' + f + '" min="0" step="any" inputmode="decimal" value="' + esc(v) + '"></label>';
+    return '<div data-pop="' + g + '" style="border:2px solid #1f4e79;border-radius:10px;padding:10px;margin-top:10px">' +
+      '<div style="font-size:22px;font-weight:700;text-align:center">' + (g === 'q' ? (pen ? 'โควต้าพิเศษ ' : 'โควต้า ') : 'เสรีบ้าน ') + fmt0(s[g]) + ' ' + unit + '</div>' +
+      (g === 'q' && !pen && unit === 'เล่ม' && s[g] % 5 === 0 ? '<div class="hint" style="text-align:center">ก้อน 2 ใบ ' + (s[g] / 5) + ' ก้อน + เล่ม ' + (s[g] / 5 * 3) + ' เล่ม</div>' : '') +
+      (saved && saved.got ? '<p style="color:#2e7d32;text-align:center">✅ งวดนี้บันทึกรับแล้ว ' + fmtDT(saved.ts) + ' โดย ' + esc(saved.by) + '</p>' : '') +
+      inp('units', 'รับมากี่' + unit, r.units) + (g === 'f' ? inp('dbl', 'ในนั้นเบิ้ลกี่กล่อง', r.dbl) : '') +
+      '<p>รวม <b class="popBooks">' + fmt0(rcvBooks(g, s, r)) + '</b> เล่ม</p>' +
+      (money && !pen ? inp('price', 'ราคารับเข้า (บาท/ใบ)', r.price) +
+        '<label class="f">ออกเงิน<select class="popSel" data-id="' + s.id + '" data-g="' + g + '" data-f="own"><option value="0"' + (r.own ? '' : ' selected') + '>ร้านออก (โอนส่วนต่าง)</option><option value="1"' + (r.own ? ' selected' : '') + '>ออกเอง (โอนเต็ม)</option></select></label>' +
+        inp('less', 'หัก (ถ้ามี)', r.less) + '<p style="font-size:18px">ยอดโอน <b class="popAmt">' + fmt(rcvAmount(g, s, r)) + '</b> บาท</p>' : '') +
+      '<button class="btn primary" data-action="pop-save" data-id="' + s.id + '" data-g="' + g + '" style="width:100%">บันทึกรับแล้ว</button></div>';
+  }).join('') + '<button class="btn" data-action="pop-bill" data-id="' + s.id + '" style="width:100%;margin-top:10px">ไม่ใช่โควต้า/เสรีบ้าน: ออกบิลรับซื้อปกติ</button>');
+}
+function popSave(id, g) {
+  const s = state.sellers.find(x => x.id === id), r = popCalc(s, g), key = rcvKey(currentDraw(), g, id), old = state.trclose[key];
+  if (!num(r.units)) { toast('กรุณาใส่จำนวนที่รับ'); return; }
+  if (g === 'f' && num(r.dbl) > num(r.units)) { toast('จำนวนเบิ้ลมากกว่าจำนวนกล่อง'); return; }
+  state.trclose[key] = Object.assign(r, { got: true, name: s.name, books: rcvBooks(g, s, r), amount: rcvAmount(g, s, r), date: old ? old.date : dayKey(Date.now()), ts: Date.now(), by: userLabel() });
+  s[g] = num(r.units); s[g + 'Own'] = r.own;
+  if (saveState()) { closeSheet(); toast('บันทึก ' + s.name + ' ' + fmt0(state.trclose[key].books) + ' เล่ม แล้ว'); }
+}
 /* ===================== 5) ตั้งค่า ===================== */
 function prizeRowHtml(p) {
   return '<tr><td><input type="text" class="pName" value="' + esc(p.name) + '" style="width:100%"></td>' +
@@ -2608,6 +2845,15 @@ const ACTIONS = {
   'pin-set': t => setPin(t.dataset.code),
   'quota-paid': t => quotaPaid(t.dataset.part),
   'lin-save': linSave,
+  'rcv-save': t => rcvSave(t.dataset.g),
+  'cust-grp': t => { custType = 'seller'; custGroup = t.dataset.grp; custEdit = null; RENDER.sellers(); },
+  'grp-go': t => showTab(t.dataset.to),
+  'pop-save': t => popSave(t.dataset.id, t.dataset.g),
+  'pop-bill': t => { closeSheet(); tdraft.buy.sellerId = t.dataset.id; RENDER.buy(); },
+  'rcv-add': t => rcvAdd(t.dataset.g),
+  'rcv-del': t => rcvDel(t.dataset.g, t.dataset.id),
+  'rcv-price-all': t => rcvPriceAll(t.dataset.g),
+  'lin-view': t => { if (!isAdmin(currentUser)) return; const k = t.dataset.draw; openSheet(k ? linSummaryHtml(state.trclose['lin:' + k], k) : linSummaryHtml(linDraft, linDraw)); },
   'lin-fill': () => { linFill(linDraft, linDraw); linDirty = true; RENDER.linbill(); },
   'in-save': t => inSave(t.dataset.src),
   'in-copy': t => inCopy(t.dataset.src),
@@ -2683,6 +2929,8 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const t = e.target;
   if (tradeInput(t)) return;
+  if (t.classList.contains('rcv')) { rcvInput(t); return; }
+  if (t.classList.contains('pop')) { popRefresh(state.sellers.find(x => x.id === t.dataset.id), t.dataset.g); return; }
   if (t.classList.contains('inbox')) { inInput(t); return; }
   if (t.classList.contains('lin')) { linDraft[t.dataset.part][+t.dataset.i][t.dataset.f] = t.value; linDirty = true; recalcLin(); return; }
   if (t.classList.contains('qty')) {
@@ -2710,6 +2958,10 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (tradeChange(t)) return;
+  if (t.id === 'repFrom' || t.id === 'repTo') { if (t.id === 'repFrom') repFrom = t.value; else repTo = t.value; RENDER.report(); return; }
+  if (t.classList.contains('rcvc')) { rcvInput(t); return; }
+  if (t.classList.contains('popSel')) { popRefresh(state.sellers.find(x => x.id === t.dataset.id), t.dataset.g); return; }
+  if (t.classList.contains('rcvDraw')) { rcvDraw = t.value; rcvDraft = { q: {}, f: {} }; RENDER[currentTab](); return; }
   if (t.id === 'inDraw') { inDraw = t.value; inDrafts = {}; RENDER.intake(); return; }
   if (t.id === 'linDraw') {
     if (linDirty && !confirm('บิลงวดนี้ยังไม่ได้บันทึก ต้องการทิ้งแล้วเปลี่ยนงวดหรือไม่?')) { t.value = linDraw; return; }
