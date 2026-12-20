@@ -242,6 +242,8 @@
     <button data-tab="buyhist" data-mode="trade">ประวัติรับซื้อ</button>
     <button data-tab="stock" data-mode="trade">ปิดยอด / สต๊อก</button>
     <button data-tab="sellers" data-mode="trade">รายชื่อลูกค้า</button>
+    <button data-tab="intake" data-mode="trade">รับของเข้า</button>
+    <button data-tab="linbill" data-mode="trade">บิลน้องหลิน</button>
     <button data-tab="settings">ตั้งค่า</button>
   </nav>
   <div class="top-right">
@@ -251,6 +253,8 @@
     <div id="syncStat" style="font-size:12px;opacity:.9"></div>
   </div>
 </header>
+
+<div id="quotaBar" class="no-print" hidden style="background:#ffd66b;color:#3d2c00;padding:8px 12px;text-align:center;font-weight:700"></div>
 
 <section id="auth" class="no-print"></section>
 
@@ -265,6 +269,8 @@
   <section id="tab-buyhist" hidden></section>
   <section id="tab-stock" hidden></section>
   <section id="tab-sellers" hidden></section>
+  <section id="tab-intake" hidden></section>
+  <section id="tab-linbill" hidden></section>
   <section id="tab-settings" hidden></section>
 </main>
 
@@ -434,16 +440,64 @@ function setMode(m) {
   currentMode = m; localStorage.setItem(MODE_KEY, m);
   showTab(MODE_HOME[m]);
 }
+// สิทธิ์การใช้งานตามหน้าที่ (ผู้ดูแลเห็นทุกแท็บ ; ไม่ได้กำหนดหน้าที่ = ทุกแท็บเหมือนเดิม)
+const ROLES = {
+  intake: { label: 'รับของเข้า + ขายหน้าร้าน', tabs: ['sale', 'buy', 'salehist', 'buyhist', 'stock', 'sellers', 'intake'] },
+  record: { label: 'จดการขาย (เงินสด/โอน)', tabs: ['sale', 'salehist'] },
+  cashout: { label: 'รับขึ้นเงิน', tabs: ['bill', 'cash', 'history', 'period'] },
+  parents: { label: 'รับขึ้นเงิน + รับซื้อสลาก', tabs: ['bill', 'cash', 'history', 'period', 'buy', 'buyhist', 'sellers'] }
+};
+const ADMIN_TABS = ['linbill'];   // เรื่องเงินของเจ้าของร้าน
+function canTab(name) {
+  if (!currentUser || isAdmin(currentUser)) return true;
+  if (ADMIN_TABS.indexOf(name) >= 0) return false;
+  if (!ROLES[currentUser.role]) return true;
+  return ROLES[currentUser.role].tabs.indexOf(name) >= 0;
+}
 function showTab(name) {
+  if (!canTab(name)) {
+    const role = ROLES[currentUser.role];
+    name = !role || canTab(MODE_HOME[currentMode]) ? MODE_HOME[currentMode]
+      : role.tabs.find(t => $('#tabs button[data-tab="' + t + '"]').dataset.mode === currentMode) || role.tabs[0];
+  }
   const tb = $('#tabs button[data-tab="' + name + '"]');
   if (tb && tb.dataset.mode && tb.dataset.mode !== currentMode) { currentMode = tb.dataset.mode; localStorage.setItem(MODE_KEY, currentMode); }
   currentTab = name;
   document.body.classList.toggle('mode-trade', currentMode === 'trade');
   $$('#modes button').forEach(b => b.classList.toggle('on', b.dataset.mode === currentMode));
-  $$('#tabs button').forEach(b => { b.hidden = !!b.dataset.mode && b.dataset.mode !== currentMode; });
+  $$('#tabs button').forEach(b => { b.hidden = (!!b.dataset.mode && b.dataset.mode !== currentMode) || !canTab(b.dataset.tab); });
+  $$('#modes button').forEach(m => { m.hidden = !$$('#tabs button[data-mode="' + m.dataset.mode + '"]').some(b => canTab(b.dataset.tab)); });
   $$('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === name));
   $$('main > section').forEach(s => { s.hidden = s.id !== 'tab-' + name; });
   RENDER[name]();
+}
+const QUOTA_PARTS = {
+  bank: { button: 'จ่ายธนาคารแล้ว', text: 'จ่ายธนาคารค่าโควต้า' },
+  ajek: { button: 'โอนอาเจ็ก 35,210 แล้ว', text: 'โอนอาเจ็ก 35,210 บาท' }
+};
+// เตือนจ่ายค่าโควต้า: วันที่ 12–14 และ 27–29 (ก.พ. 25–27) ; สูตรตรงกับ lottery.quota_cycle ในฐานข้อมูล
+function quotaDue(ts) {
+  const d = new Date(ts), m = d.getMonth() + 1, n = d.getDate(), s = m === 2 ? 25 : 27;
+  const half = n >= 12 && n <= 14 ? 1 : n >= s && n <= s + 2 ? 2 : 0;
+  if (!half) return null;
+  const from = half === 1 ? 12 : s;
+  return { key: 'quota:' + d.getFullYear() + '-' + pad(m) + '-' + half, label: from + '–' + (from + 2) + ' ' + TH_MONTHS[m - 1] };
+}
+function renderQuota() {   // แสดงเฉพาะผู้ดูแล ; เตือนจนกว่าจะครบทั้ง 2 รายการ
+  const bar = $('#quotaBar'), q = quotaDue(Date.now());
+  const paid = (q && state.trclose[q.key]) || {};
+  const todo = Object.keys(QUOTA_PARTS).filter(k => !paid[k]);
+  const show = !!(q && currentUser && isAdmin(currentUser) && todo.length);
+  bar.hidden = !show;
+  bar.innerHTML = show ? '⏰ ค่าล๊อตเตอรี่โควต้า ช่วงวันที่ ' + q.label + todo.map(k =>
+    ' <button class="btn small" data-action="quota-paid" data-part="' + k + '">' + QUOTA_PARTS[k].button + '</button>').join('') : '';
+}
+function quotaPaid(part) {
+  const q = quotaDue(Date.now());
+  if (!q || !QUOTA_PARTS[part] || !isAdmin(currentUser) || !confirm('บันทึกว่า' + QUOTA_PARTS[part].text + ' ช่วงวันที่ ' + q.label + ' แล้ว?')) return;
+  const now = Date.now();
+  state.trclose[q.key] = Object.assign({}, state.trclose[q.key], { [part]: true, [part + 'Ts']: now, [part + 'By']: userLabel(), ts: now });
+  if (saveState()) { renderQuota(); toast('บันทึกแล้ว: ' + QUOTA_PARTS[part].text); }
 }
 function refreshTop() {
   $('#bizNameTop').textContent = state.settings.bizName;
@@ -483,10 +537,11 @@ function renderAuth() {
       '<button class="btn" data-action="line-cancel">ใช้บัญชีอื่น / ยกเลิก</button></div>'
     : '<div class="card authcard"><h2>เข้าสู่ระบบ</h2>' +
       (lineChannel ? '<button class="btn line" data-action="line-login">เข้าสู่ระบบด้วย LINE</button><div class="or">หรือใช้รหัสผู้ใช้งาน</div>' : '') +
-      '<label class="f">รหัสผู้ใช้งาน<input type="text" id="liCode" placeholder="เช่น KJ001" autocomplete="off" autocapitalize="characters" enterkeyhint="go"></label>' +
+      '<label class="f">รหัสผู้ใช้งาน<input type="text" id="liCode" placeholder="เช่น KJ001" autocomplete="off" autocapitalize="characters" enterkeyhint="next"></label>' +
+      '<label class="f">รหัสผ่าน (ตัวเลข)<input type="password" id="liPin" inputmode="numeric" maxlength="8" autocomplete="off" enterkeyhint="go"></label>' +
       '<button class="btn' + (lineChannel ? '' : ' primary') + '" data-action="auth-login">เข้าสู่ระบบ</button>' +
       // เปิด LINE Login แล้ว: ผู้ใช้ใหม่มาจากการอนุมัติบัญชี LINE ; สมัครเองได้เฉพาะเครื่องที่มีรหัสร้าน
-      ((!lineChannel || (cloud.code && !isSess(cloud.code))) ? '<div class="or">ยังไม่มีรหัส?</div><button class="btn" data-action="auth-show-signup">สมัคร</button>' : '') +
+      ((!state.users.some(u => u.pin) && (!lineChannel || (cloud.code && !isSess(cloud.code)))) ?'<div class="or">ยังไม่มีรหัส?</div><button class="btn" data-action="auth-show-signup">สมัคร</button>' : '') +
       (cloud.code ? '<p class="hint" style="text-align:center">☁️ เครื่องนี้เชื่อมฐานข้อมูลร้านแล้ว</p>'
         : '<div class="or">เครื่องใหม่ของร้านที่มีข้อมูลอยู่แล้ว?</div><button class="btn" data-action="auth-show-cloud">เชื่อมฐานข้อมูลร้าน</button>') + '</div>';
 }
@@ -495,16 +550,47 @@ function renderUserBox() {
 }
 function applyAuth() {
   const code = localStorage.getItem(SESSION_KEY);
-  currentUser = state.users.find(u => u.code === code) || null;
+  currentUser = state.users.find(u => u.code === code && !u.off) || null;
   document.body.classList.toggle('logged-out', !currentUser);
-  renderUserBox();
+  renderUserBox(); renderQuota();
   if (currentUser) showTab(currentTab); else { authView = 'login'; renderAuth(); }
 }
-function login() {
-  const code = $('#liCode').value.trim().toUpperCase();
+// รหัสผ่านเก็บเป็นค่าแฮชเท่านั้น: SHA-256 ของ 'uid:รหัสผ่าน'
+async function pinHash(u, pin) {
+  if (!(window.crypto && crypto.subtle)) throw new Error('เบราว์เซอร์นี้ตรวจรหัสผ่านไม่ได้ ต้องเปิดผ่าน https หรือไฟล์ในเครื่อง');
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(u.uid + ':' + pin));
+  return Array.from(new Uint8Array(buf), b => b.toString(16).padStart(2, '0')).join('');
+}
+async function login() {
+  const code = $('#liCode').value.trim().toUpperCase(), pin = $('#liPin').value.trim();
   if (!code) { toast('กรุณาใส่รหัสผู้ใช้งาน'); $('#liCode').focus(); return; }
-  if (!state.users.some(u => u.code === code)) { toast('ไม่พบรหัส ' + code + ' — ถ้ายังไม่มีรหัส กด "สมัคร"'); return; }
+  const u = state.users.find(x => x.code === code);
+  if (!u) { toast('ไม่พบรหัส ' + code + ' — ถ้ายังไม่มีรหัส กด "สมัคร"'); return; }
+  if (u.off) { toast('รหัส ' + code + ' ถูกปิดการใช้งานแล้ว'); return; }
+  if (!u.pin && state.users.some(x => x.pin)) { toast('รหัส ' + code + ' ยังไม่มีรหัสผ่าน ให้ผู้ดูแลกด "ตั้งรหัสผ่าน" ที่แท็บตั้งค่าก่อน', 6000); return; }
+  if (u.pin) {
+    if (!pin) { toast('กรุณาใส่รหัสผ่าน'); $('#liPin').focus(); return; }
+    try { if (await pinHash(u, pin) !== u.pin) { toast('รหัสผ่านไม่ถูกต้อง'); $('#liPin').value = ''; $('#liPin').focus(); return; } }
+    catch (e) { toast(e.message, 6000); return; }
+  }
   localStorage.setItem(SESSION_KEY, code); applyAuth();
+}
+async function setPin(code) {
+  const u = state.users.find(x => x.code === code); if (!u || !isAdmin(currentUser)) return;
+  const pin = prompt('ตั้งรหัสผ่านใหม่ของ ' + u.nick + ' (' + u.code + ')\nตัวเลข 4–8 หลัก');
+  if (pin == null) return;
+  if (!/^\d{4,8}$/.test(pin)) { toast('รหัสผ่านต้องเป็นตัวเลข 4–8 หลัก'); return; }
+  try {
+    const h = await pinHash(u, pin);
+    const cur = state.users.find(x => x.code === code); if (!cur) return;
+    cur.pin = h;
+  } catch (e) { toast(e.message, 6000); return; }
+  if (saveState()) toast('ตั้งรหัสผ่านของ ' + u.nick + ' แล้ว');
+}
+function setRole(code, role) {
+  const u = state.users.find(x => x.code === code); if (!u || !isAdmin(currentUser)) return;
+  u.role = role;
+  if (saveState()) toast('กำหนดหน้าที่ของ ' + u.nick + ' แล้ว');
 }
 function signup() {
   const nick = $('#suNick').value.trim(), phone = $('#suPhone').value.trim();
@@ -519,7 +605,7 @@ function signup() {
 }
 function logout() {
   if (((draft && draftHasWork()) || tradeHasWork()) && !confirm('มีฟอร์มที่ยังไม่ได้เซฟ (ออกบิล / รับซื้อ / ขาย) ต้องการออกจากระบบหรือไม่?')) return;
-  localStorage.removeItem(SESSION_KEY); draft = null; tdraft.buy = tdraft.sale = null; closeSheet();
+  localStorage.removeItem(SESSION_KEY); draft = null; tdraft.buy = tdraft.sale = null; linDraft = null; linDirty = false; inDrafts = {}; closeSheet();
   line = {}; saveLine();   // คนถัดไปที่ใช้เครื่องนี้ต้องเข้าด้วย LINE ของตัวเอง
   applyAuth();
 }
@@ -1395,6 +1481,7 @@ function renderSaleHist() {
 function allDraws() {
   const set = new Set([currentDraw()]);
   state.buys.forEach(r => set.add(drawOf(r))); state.sales.forEach(r => set.add(drawOf(r)));
+  Object.keys(state.trclose).forEach(k => { if (k.indexOf('in:') === 0) set.add(k.split(':')[1]); });
   return Array.from(set).sort().reverse();
 }
 
@@ -1422,6 +1509,8 @@ function stockData(draw) {
   const rows = [{ key: 'books', name: 'สลากเดี่ยว (กล่อง · ก้อน · เล่ม)', unit: 'เล่ม', in: rb.reduce((a, r) => a + recBooks(r), 0), out: rs.reduce((a, r) => a + recBooks(r), 0),
     note: Object.keys(BUY_SRC).map(k => { const l = rb.filter(r => srcOf(r) === k); return l.length ? 'รับ' + (k === 'po' ? 'จาก ปณ/ต่างจังหวัด' : 'หน้าร้าน') + ': ' + detail(l) : ''; }).filter(Boolean).join('<br>') +
       (rb.length ? '<br>' : 'รับ: –<br>') + 'ขาย: ' + detail(rs) }];
+  const got = inBooks(inBoxes(draw));
+  if (got) { rows[0].in += got; rows[0].note = 'รับของเข้า ปณ: ' + fmt0(got) + ' เล่ม<br>' + rows[0].note; }
   SET_SIZES.forEach(n => {
     const i = rb.reduce((a, r) => a + recSets(r, n), 0), o = rs.reduce((a, r) => a + recSets(r, n), 0);
     if (i || o) rows.push({ key: 'set' + n, name: setName(n), unit: 'ชุด', set: true, in: i, out: o, note: '1 ก้อน = 100 ชุด · 1 แถว = 10 ชุด' });
@@ -1749,6 +1838,142 @@ function tradeKeydown(e) {
   return true;
 }
 
+/* ===================== รับของเข้า: สลากเสรีจาก ปณ ของน้องหลิน ===================== */
+// 1 กล่อง = 3 เล่ม ; กล่องเบิ้ล = 6 เล่ม ; เก็บแยกแหล่งละ 1 รายการต่องวด state.trclose['in:งวด:แหล่ง'] (คนเช็กคนละแหล่งไม่ทับกัน)
+const IN_SOURCES = [
+  { id: 'kk', name: 'ขอนแก่น', expect: 78 }, { id: 'py', name: 'พระยืน', expect: 66 },
+  { id: 'lp1', name: 'ลำพูน' }, { id: 'bkk', name: 'กทม' }, { id: 'lp2', name: 'ลำพูน 2' }, { id: 'kr', name: 'โคราช' }
+];
+let inDraw = null, inDrafts = {};
+const inKey = (draw, id) => 'in:' + draw + ':' + id;
+const inRec = (draw, id) => state.trclose[inKey(draw, id)];
+const inBoxes = draw => IN_SOURCES.reduce((a, s) => { const r = inRec(draw, s.id); if (r) { a.boxes += r.boxes; a.dbl += r.dbl; } return a; }, { boxes: 0, dbl: 0 });
+const inBooks = t => (t.boxes + t.dbl) * 3;
+const inDateText = k => k.split('-').reverse().join('.');
+function inReport(s, r) {   // ข้อความรูปแบบเดียวกับที่รายงานในห้อง LINE
+  const plain = r.boxes - r.dbl, head = inDateText(r.date) + '\n';
+  if (!r.dbl) return head + s.name + ' ' + r.boxes + 'x3 = ' + fmt0(r.boxes * 3) + ' เล่ม\nไม่เบิ้ลทั้งหมด';
+  return head + s.name + '\n❌ ไม่เบิ้ล ' + plain + 'x3 = ' + fmt0(plain * 3) + ' เล่ม\n⭕ เบิ้ล ' + r.dbl + 'x6 = ' + fmt0(r.dbl * 6) + ' เล่ม\n\nTotal ' + fmt0(inBooks(r)) + ' เล่ม';
+}
+function inStatusHtml(s, boxes, dbl) {
+  if (boxes === '') return '<span class="hint">ยังไม่ได้กรอก' + (s.expect ? ' (ปกติ ' + s.expect + ' กล่อง)' : '') + '</span>';
+  const t = { boxes: num(boxes), dbl: num(dbl) }, diff = s.expect ? t.boxes - s.expect : 0;
+  return '<b>' + fmt0(inBooks(t)) + ' เล่ม</b>' + (diff ? ' <b style="color:#c62828">' + (diff < 0 ? 'ขาด ' : 'เกิน ') + Math.abs(diff) + ' กล่อง</b>' : s.expect ? ' <span style="color:#2e7d32">ครบ</span>' : '');
+}
+RENDER.intake = function () {
+  if (!inDraw) inDraw = currentDraw();
+  const draws = Array.from(new Set(allDraws().concat(inDraw))).sort().reverse(), total = inBoxes(inDraw);
+  $('#tab-intake').innerHTML = '<h2>รับของเข้า (เสรี · น้องหลิน)</h2>' + cloudNoteHtml() +
+    '<div class="card"><label class="f">งวด<select id="inDraw">' + draws.map(k => '<option value="' + k + '"' + (k === inDraw ? ' selected' : '') + '>' + drawLabel(k) + '</option>').join('') + '</select></label>' +
+    '<p>รับแล้ว <b>' + fmt0(total.boxes) + ' กล่อง</b> · เบิ้ล ' + fmt0(total.dbl) + ' กล่อง · รวม <b>' + fmt0(inBooks(total)) + ' เล่ม</b></p></div>' +
+    IN_SOURCES.map(s => {
+      const r = inRec(inDraw, s.id), d = inDrafts[s.id] || { boxes: r ? r.boxes : '', dbl: r && r.dbl ? r.dbl : '' };
+      const inp = (f, label) => '<label class="f">' + label + '<input type="number" class="inbox" data-src="' + s.id + '" data-f="' + f + '" min="0" step="1" inputmode="numeric" value="' + d[f] + '" style="width:120px"></label>';
+      return '<div class="card"><h3>' + s.name + '</h3><div class="row">' + inp('boxes', 'รับมากี่กล่อง') + inp('dbl', 'ในนั้นเบิ้ลกี่กล่อง') +
+        '<button class="btn primary" data-action="in-save" data-src="' + s.id + '" style="align-self:flex-end">บันทึก</button></div>' +
+        '<p id="instat-' + s.id + '">' + inStatusHtml(s, d.boxes, d.dbl) + '</p>' +
+        (r ? '<p class="hint">บันทึกโดย ' + esc(r.by) + ' ' + fmtDT(r.ts) + '</p><pre style="white-space:pre-wrap;background:#f3f5f8;padding:8px;border-radius:8px">' + esc(inReport(s, r)) + '</pre>' +
+          '<button class="btn small" data-action="in-copy" data-src="' + s.id + '">คัดลอกไปวางใน LINE</button>' : '') + '</div>';
+    }).join('');
+};
+function inInput(t) {
+  const id = t.dataset.src, s = IN_SOURCES.find(x => x.id === id);
+  const box = f => $('#tab-intake input[data-src="' + id + '"][data-f="' + f + '"]').value;
+  inDrafts[id] = { boxes: box('boxes'), dbl: box('dbl') };
+  $('#instat-' + id).innerHTML = inStatusHtml(s, inDrafts[id].boxes, inDrafts[id].dbl);
+}
+function inSave(id) {
+  const s = IN_SOURCES.find(x => x.id === id), box = f => $('#tab-intake input[data-src="' + id + '"][data-f="' + f + '"]').value;
+  const boxes = Math.max(0, Math.floor(num(box('boxes')))), dbl = Math.max(0, Math.floor(num(box('dbl'))));
+  if (box('boxes') === '') { toast('กรุณาใส่จำนวนกล่องที่รับมา'); return; }
+  if (dbl > boxes) { toast('จำนวนเบิ้ลมากกว่าจำนวนกล่องที่รับมา'); return; }
+  if (s.expect && boxes !== s.expect && !confirm(s.name + ' ปกติ ' + s.expect + ' กล่อง แต่กรอก ' + boxes + ' กล่อง ยืนยันบันทึก?')) return;
+  const old = inRec(inDraw, id);
+  state.trclose[inKey(inDraw, id)] = { boxes, dbl, date: old ? old.date : dayKey(Date.now()), ts: Date.now(), by: userLabel() };
+  if (saveState()) { delete inDrafts[id]; RENDER.intake(); toast('บันทึกรับของ ' + s.name + ' แล้ว'); }
+}
+function inCopy(id) {
+  const text = inReport(IN_SOURCES.find(x => x.id === id), inRec(inDraw, id));
+  const fail = () => toast('คัดลอกไม่ได้ ให้กดค้างที่ข้อความแล้วคัดลอกเอง', 5000);
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast('คัดลอกแล้ว ไปวางในห้อง LINE ได้เลย'), fail); else fail();
+}
+// เติมจำนวนกล่องในบิลน้องหลินจากหน้ารับของ (เฉพาะแหล่งที่บันทึกแล้ว)
+function linFill(d, draw) {
+  const row = label => d.top.find(x => x.label === label), kk = inRec(draw, 'kk'), py = inRec(draw, 'py'), t = inBoxes(draw);
+  const jong = row('จอง (ขอนแก่น + พระยืน)');
+  if (jong && (kk || py)) jong.boxes = (kk ? kk.boxes : 78) + (py ? py.boxes : 66);
+  if (row('เบิ้ล') && t.boxes) row('เบิ้ล').boxes = t.dbl;
+  IN_SOURCES.filter(s => !s.expect).forEach(s => { const r = inRec(draw, s.id), x = row(s.name); if (r && x) x.boxes = r.boxes; });
+}
+
+/* ===================== บิลน้องหลิน (คิดแยกพิเศษ เฉพาะผู้ดูแล) ===================== */
+// เก็บงวดละ 1 รายการใน state.trclose['lin:งวด'] (ซิงก์กับฐานข้อมูลกลางได้เลย)
+// บน = ยอดที่ร้านต้องจ่ายน้องหลิน (กล่อง × เล่มต่อกล่อง × 100 ใบ × ราคา) ; ล่าง = ยอดหัก ; สรุป = บน − ล่าง
+let linDraw = null, linDraft = null, linDirty = false;
+const linRow = (label, boxes, per) => ({ label, boxes: boxes || '', per, price: '' });
+function linBlank() {
+  return {
+    top: [linRow('จอง (ขอนแก่น + พระยืน)', 144, 3), linRow('เบิ้ล', '', 3), linRow('ลำพูน', '', 3), linRow('กทม', '', 3),
+      linRow('ลำพูน 2', '', 3), linRow('โคราช', '', 3), linRow('โควต้า 1', 3, 5), linRow('โควต้า 2', 6, 5)],
+    bottom: ['สลาก N3', 'คงค้างงวดก่อน', 'สด', 'รางวัลรอบ'].map(label => ({ label, amt: '' }))
+  };
+}
+function linLoad(draw) {
+  const saved = state.trclose['lin:' + draw];
+  if (saved) return JSON.parse(JSON.stringify({ top: saved.top, bottom: saved.bottom }));
+  const d = linBlank();
+  const prevKey = Object.keys(state.trclose).filter(k => k.indexOf('lin:') === 0 && k < 'lin:' + draw).sort().pop();
+  if (prevKey) {   // งวดใหม่: ยกราคาของงวดก่อนมาให้ (จำนวนกล่องที่เปลี่ยนทุกงวดกรอกใหม่)
+    state.trclose[prevKey].top.forEach(p => { const r = d.top.find(x => x.label === p.label); if (r) r.price = p.price; });
+  }
+  linFill(d, draw);
+  return d;
+}
+const linSum = r => round2(num(r.boxes) * num(r.per) * 100 * num(r.price));
+function linTotals(d) {
+  const top = round2(d.top.reduce((a, r) => a + linSum(r), 0)), bottom = round2(d.bottom.reduce((a, r) => a + num(r.amt), 0));
+  return { top, bottom, net: round2(top - bottom), books: d.top.reduce((a, r) => a + num(r.boxes) * num(r.per), 0) };
+}
+function linResultHtml(net) {
+  const color = net > 0 ? '#c62828' : net < 0 ? '#1565c0' : '#555';
+  const who = net > 0 ? 'อาร์ท จ่ายน้องหลิน' : net < 0 ? 'น้องหลิน จ่ายอาร์ท' : 'หักกันพอดี';
+  return '<div style="background:' + color + ';color:#fff;border-radius:10px;padding:14px;text-align:center;font-weight:700">' +
+    '<div>' + who + '</div><div style="font-size:30px">' + fmt(Math.abs(net)) + ' บาท</div></div>';
+}
+function recalcLin() {
+  const t = linTotals(linDraft);
+  $$('#tab-linbill .linsum').forEach((el, i) => { el.textContent = fmt(linSum(linDraft.top[i])); });
+  $('#linTop').textContent = fmt(t.top); $('#linBottom').textContent = fmt(t.bottom);
+  $('#linBooks').textContent = fmt0(t.books); $('#linResult').innerHTML = linResultHtml(t.net);
+}
+RENDER.linbill = function () {
+  if (!linDraw) linDraw = currentDraw();
+  if (!linDraft || !linDirty) linDraft = linLoad(linDraw);
+  const draws = Array.from(new Set(allDraws().concat(linDraw, Object.keys(state.trclose).filter(k => k.indexOf('lin:') === 0).map(k => k.slice(4))))).sort().reverse();
+  const saved = state.trclose['lin:' + linDraw];
+  const inp = (part, i, f, v, w) => '<input type="text" class="lin" data-part="' + part + '" data-i="' + i + '" data-f="' + f + '" value="' + esc(v) + '"' +
+    (f === 'label' ? '' : ' inputmode="decimal" autocomplete="off"') + ' style="width:' + w + ';' + (f === 'label' ? '' : 'text-align:right') + '">';
+  $('#tab-linbill').innerHTML = '<h2>บิลน้องหลิน</h2><div class="card"><div class="row">' +
+    '<label class="f">งวด<select id="linDraw">' + draws.map(k => '<option value="' + k + '"' + (k === linDraw ? ' selected' : '') + '>' + drawLabel(k) + '</option>').join('') + '</select></label></div>' +
+    '<p class="hint">' + (saved ? 'บันทึกล่าสุด ' + fmtDT(saved.ts) + ' โดย ' + esc(saved.by) : 'งวดนี้ยังไม่ได้บันทึก') + '</p></div>' +
+    '<div class="card"><h3>ยอดที่ต้องจ่ายน้องหลิน</h3><div class="scroll"><table><tr><th>รายการ</th><th class="n">กล่อง</th><th class="n">เล่ม/กล่อง</th><th class="n">ราคา/ใบ</th><th class="n">ยอดเงิน</th></tr>' +
+    linDraft.top.map((r, i) => '<tr><td>' + inp('top', i, 'label', r.label, '220px') + '</td><td class="n">' + inp('top', i, 'boxes', r.boxes, '70px') + '</td><td class="n">' + inp('top', i, 'per', r.per, '48px') +
+      '</td><td class="n">' + inp('top', i, 'price', r.price, '70px') + '</td><td class="n linsum"></td></tr>').join('') +
+    '<tr><th>รวม</th><th class="n" colspan="2"><span id="linBooks"></span> เล่ม</th><th></th><th class="n" id="linTop"></th></tr></table></div>' +
+    '<button class="btn small" data-action="lin-add-top" style="margin-top:8px">+ เพิ่มรายการ</button></div>' +
+    '<div class="card"><h3>ยอดหักลบ</h3><table>' +
+    linDraft.bottom.map((r, i) => '<tr><td>' + inp('bottom', i, 'label', r.label, '170px') + '</td><td class="n">' + inp('bottom', i, 'amt', r.amt, '130px') + '</td></tr>').join('') +
+    '<tr><th>รวม</th><th class="n" id="linBottom"></th></tr></table>' +
+    '<button class="btn small" data-action="lin-add-bottom" style="margin-top:8px">+ เพิ่มรายการ</button></div>' +
+    '<div id="linResult"></div><div class="row" style="justify-content:flex-end;margin-top:10px"><button class="btn primary" data-action="lin-fill">ดึงจำนวนจากหน้ารับของ</button><button class="btn primary" data-action="lin-save">บันทึกบิลงวดนี้</button></div>';
+  recalcLin();
+};
+function linSave() {
+  if (!isAdmin(currentUser)) return;
+  state.trclose['lin:' + linDraw] = { top: linDraft.top, bottom: linDraft.bottom, ts: Date.now(), by: userLabel() };
+  if (saveState()) { linDirty = false; RENDER.linbill(); toast('บันทึกบิลน้องหลิน ' + drawLabel(linDraw) + ' แล้ว'); }
+}
+
 /* ===================== 5) ตั้งค่า ===================== */
 function prizeRowHtml(p) {
   return '<tr><td><input type="text" class="pName" value="' + esc(p.name) + '" style="width:100%"></td>' +
@@ -1806,15 +2031,17 @@ RENDER.settings = function () {
     '<input type="file" id="restoreFile" accept=".json,application/json" hidden>' +
     '<button class="btn danger" data-action="wipe">ล้างข้อมูลทั้งหมด</button></div></div>' +
     cloudCardHtml() + lineCardHtml() +
-    '<div class="card"><h3>ผู้ใช้งานและผู้ดูแล</h3><div class="scroll"><table><tr><th>รหัส</th><th>ชื่อเล่น</th><th>เบอร์โทร</th><th>สิทธิ์</th><th>วันที่สมัคร</th><th></th></tr>' +
-    (state.users.map(u => '<tr><td>' + esc(u.code) + '</td><td>' + esc(u.nick) + '</td><td>' + esc(u.phone || '–') + '</td><td>' + (isAdmin(u) ? '<b>ผู้ดูแล</b>' : 'พนักงาน') + '</td><td>' + fmtDT(u.ts) + '</td>' +
-      '<td class="c"><button class="btn small' + (isAdmin(u) ? ' danger' : '') + '" data-action="admin-toggle" data-code="' + esc(u.code) + '">' + (isAdmin(u) ? 'ยกเลิกผู้ดูแล' : 'ตั้งเป็นผู้ดูแล') + '</button></td></tr>').join('') || '<tr><td colspan="6" class="c hint">ยังไม่มีผู้ใช้</td></tr>') +
+    '<div class="card"><h3>ผู้ใช้งานและผู้ดูแล</h3><div class="scroll"><table><tr><th>รหัส</th><th>ชื่อเล่น</th><th>เบอร์โทร</th><th>สิทธิ์ / หน้าที่</th><th>วันทำงาน</th><th></th></tr>' +
+    (state.users.filter(u => !u.off).map(u => '<tr><td>' + esc(u.code) + '</td><td>' + esc(u.nick) + '</td><td>' + esc(u.phone || '–') + '</td><td>' + (isAdmin(u) ? '<b>ผู้ดูแล</b>'
+      : '<select class="roleSel" data-code="' + esc(u.code) + '"><option value="">ทุกแท็บ (ยกเว้นตั้งค่า)</option>' + Object.keys(ROLES).map(k => '<option value="' + k + '"' + (u.role === k ? ' selected' : '') + '>' + ROLES[k].label + '</option>').join('') + '</select>') +
+      '</td><td>' + esc(u.days || '–') + '</td>' +
+      '<td class="c"><button class="btn small" data-action="pin-set" data-code="' + esc(u.code) + '">ตั้งรหัสผ่าน</button> <button class="btn small' + (isAdmin(u) ? ' danger' : '') + '" data-action="admin-toggle" data-code="' + esc(u.code) + '">' + (isAdmin(u) ? 'ยกเลิกผู้ดูแล' : 'ตั้งเป็นผู้ดูแล') + '</button></td></tr>').join('') || '<tr><td colspan="6" class="c hint">ยังไม่มีผู้ใช้</td></tr>') +
     '</table></div>' +
     '<div class="row" style="margin-top:12px">' +
     '<label class="f" style="flex:1;min-width:140px">ชื่อเล่นผู้ดูแลใหม่<input type="text" id="adNick" maxlength="30" autocomplete="off"></label>' +
     '<label class="f" style="flex:1;min-width:140px">เบอร์โทร<input type="tel" id="adPhone" maxlength="15" inputmode="tel" autocomplete="off"></label>' +
     '<button class="btn primary" data-action="admin-add" style="align-self:flex-end">+ เพิ่มผู้ดูแล</button></div>' +
-    '<p class="hint">ผู้ดูแลเข้าแท็บ "ตั้งค่า" ได้ (รางวัล อัตรา % สำรองข้อมูล คลาวด์/LINE และจัดการผู้ดูแล) ส่วนพนักงานใช้ได้เฉพาะออกบิล ลิ้นชักเงิน ประวัติบิล และสรุปงวด · พนักงานสมัครเองได้ที่หน้าเข้าสู่ระบบ</p></div>' +
+    '<p class="hint">ผู้ดูแลเข้าแท็บ "ตั้งค่า" ได้ (รางวัล อัตรา % สำรองข้อมูล คลาวด์/LINE และจัดการผู้ดูแล) ส่วนพนักงานเห็นแท็บตามหน้าที่ที่กำหนด · เมื่อเริ่มใช้รหัสผ่านแล้ว จะปิดการสมัครเองที่หน้าเข้าสู่ระบบ ให้ผู้ดูแลเป็นคนเพิ่มพนักงาน</p></div>' +
     '</div><div class="card"><h3>รายการรางวัล</h3><table id="prizeTable"><tr><th>ชื่อรางวัล</th><th class="n" style="width:170px">เงินรางวัลต่อใบ</th><th style="width:170px"></th></tr>' +
     s.prizes.map(prizeRowHtml).join('') + '</table>' +
     '<div class="row" style="margin-top:10px"><button class="btn" data-action="prize-add">+ เพิ่มรางวัล</button></div>' +
@@ -2066,7 +2293,7 @@ function applyRows(rows) {
 }
 // วาดหน้าจอใหม่หลังรับข้อมูลจากเครื่องอื่น โดยไม่รบกวนช่องที่กำลังพิมพ์อยู่
 function afterRemoteChange(force) {
-  refreshTop(); renderUserBox();
+  refreshTop(); renderUserBox(); renderQuota();
   if (draft && draft.id && !state.bills.some(b => b.id === draft.id)) { draft = null; force = true; }   // บิลที่เปิดค้างไว้ถูกล้างไปแล้ว
   if (!currentUser) {
     if (authView === 'signup' && $('#suCode')) $('#suCode').value = nextUserCode();
@@ -2378,6 +2605,14 @@ async function lineConfigSave() {
 const ACTIONS = {
   'admin-add': adminAdd,
   'admin-toggle': t => adminToggle(t.dataset.code),
+  'pin-set': t => setPin(t.dataset.code),
+  'quota-paid': t => quotaPaid(t.dataset.part),
+  'lin-save': linSave,
+  'lin-fill': () => { linFill(linDraft, linDraw); linDirty = true; RENDER.linbill(); },
+  'in-save': t => inSave(t.dataset.src),
+  'in-copy': t => inCopy(t.dataset.src),
+  'lin-add-top': () => { linDraft.top.push(linRow('', '', 3)); linDirty = true; RENDER.linbill(); },
+  'lin-add-bottom': () => { linDraft.bottom.push({ label: '', amt: '' }); linDirty = true; RENDER.linbill(); },
   'cloud-connect': cloudConnect,
   'cloud-line-save': cloudLineSave,
   'cloud-line-test': () => cloudLineSend('test'),
@@ -2448,6 +2683,8 @@ document.addEventListener('click', e => {
 document.addEventListener('input', e => {
   const t = e.target;
   if (tradeInput(t)) return;
+  if (t.classList.contains('inbox')) { inInput(t); return; }
+  if (t.classList.contains('lin')) { linDraft[t.dataset.part][+t.dataset.i][t.dataset.f] = t.value; linDirty = true; recalcLin(); return; }
   if (t.classList.contains('qty')) {
     draft.qtys[+t.dataset.sec][+t.dataset.row] = Math.max(0, Math.floor(num(t.value)));
     recalcDraft();
@@ -2473,6 +2710,12 @@ document.addEventListener('input', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (tradeChange(t)) return;
+  if (t.id === 'inDraw') { inDraw = t.value; inDrafts = {}; RENDER.intake(); return; }
+  if (t.id === 'linDraw') {
+    if (linDirty && !confirm('บิลงวดนี้ยังไม่ได้บันทึก ต้องการทิ้งแล้วเปลี่ยนงวดหรือไม่?')) { t.value = linDraw; return; }
+    linDraw = t.value; linDirty = false; RENDER.linbill(); return;
+  }
+  if (t.classList.contains('roleSel')) { setRole(t.dataset.code, t.value); return; }
   if (t.id === 'histPeriod') { histFilter.period = t.value; renderHistTable(); }
   else if (t.id === 'histFrom' || t.id === 'histTo') {
     histFilter[t.id === 'histFrom' ? 'from' : 'to'] = t.value;
@@ -2486,7 +2729,8 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape' && !$('#modal').hidden) { closeSheet(); return; }
   if (e.key === 'Enter' && !e.repeat && e.target.matches('#auth input')) {
     e.preventDefault();
-    if (e.target.id === 'liCode') login();
+    if (e.target.id === 'liCode') $('#liPin').focus();
+    else if (e.target.id === 'liPin') login();
     else if (e.target.id === 'suNick') $('#suPhone').focus();
     else if (e.target.id === 'suPhone') signup();
     return;
